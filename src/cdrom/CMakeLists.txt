@@ -25,13 +25,17 @@ pkg_check_modules(SNDFILE REQUIRED IMPORTED_TARGET sndfile)
 
 add_library(cdrom OBJECT
     cdrom.c
+    cdrom_table.c
     cdrom_aaru.c
     cdrom_image.c
+    cdrom_image_dvdram.c
     cdrom_image_viso.c
+    cdrom_image_writable.c
     cdrom_mitsumi.c
     cdrom_mke.c
     cdrom_hitachi.c
     cdrom_philips.c
+    cdrom_sony.c
     cdrom_cm153.c
     cm100.c
     cm100_protocol.c
