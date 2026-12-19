@@ -3485,6 +3485,8 @@ machine_at_dp2kamd_init(const machine_t *model)
         return ret;
 
     machine_at_common_init(model);
+	machine_at_deskpro4000_gpio_init();
+	
     pci_init(PCI_CONFIG_TYPE_1);
     pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 0, 0, 0, 0);
     pci_register_slot(0x14, PCI_CARD_SOUTHBRIDGE, 1, 2, 3, 4);
@@ -3495,7 +3497,7 @@ machine_at_dp2kamd_init(const machine_t *model)
 	via_pipc_ide_legacy = 1;
 	via_pipc_no_rtc     = 1; /* RTC sitzt im PC87307 */
     device_add_params(&via_vt82c586b_device, (void *) VIA_PIPC_NO_KBC);
-    device_add_params(&pc87307_device, (void *) (PCX730X_AMI | PCX7307_PC87307 | PCX730X_RTC));
+    device_add_params(&pc87307_device, (void *) (PCX730X_AMI | PCX7307_PC87307 | PCX730X_RTC | PCX730X_NO_SOC));
 	
 	device_add(&amd_flash_am29f002t_device);
 	

@@ -1551,31 +1551,6 @@ machine_at_gemini386_init(const machine_t *model)
     return ret;
 }
 
-int
-machine_at_gemini33_init(const machine_t *model)
-{
-    int ret;
-
-    ret = bios_load_interleaved("roms/machines/gemini33/U23 - G4 LO -- V.0.10 -- G17-2.bin",
-								"roms/machines/gemini33/U21 - G4 HI -- V.0.10 -- G17-2.bin",
-								0x000f0000, 65536, 0);
-
-    if (bios_only || !ret)
-        return ret;
-
-    machine_at_common_init(model);
-
-    device_add(&opti495sx_device);
-    device_add_params(machine_get_kbc_device(machine), (void *) model->kbc_params);
-	device_add(&intel_flash_bxt_device);
-	
-	 if (fdc_current[0] == FDC_INTERNAL)
-        device_add(&fdc_at_device);
-
-
-    return ret;
-}
-
 /* OPTi 495SLC */
 int
 machine_at_opti495_init(const machine_t *model)

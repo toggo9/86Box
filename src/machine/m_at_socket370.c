@@ -940,8 +940,8 @@ machine_at_cuvnt_init(const machine_t *model)
     pci_register_slot(0x0C, PCI_CARD_NORMAL,      1, 2, 3, 4); /* Slot 01 */
     pci_register_slot(0x01, PCI_CARD_AGPBRIDGE,   1, 2, 3, 4);
     device_add(&via_apro133_device);
-    device_add(&via_vt82c596b_device);
-    device_add_params(&fdc37mx0x_nokbc_device, (void *) (FDC37M60X | FDC37XXX2 | FDC37C93X_NO_NVR));
+    device_add_params(&via_vt82c596b_device, (void *) VIA_PIPC_NO_KBC);
+    device_add_params(&fdc37mx0x_device, (void *) (FDC37M60X | FDC37XXX2 | FDC37C93X_NO_NVR));
     device_add(ics9xxx_get(ICS9248_39));
     device_add(&winbond_flash_w29c020_device);
     spd_register(SPD_TYPE_SDRAM, 0xF, 512);

@@ -29,12 +29,11 @@ add_library(sio OBJECT
     sio_fdc37c6xx.c
     sio_fdc37c67x.c
     sio_fdc37c67x_nokbc.c
-	sio_fdc37c67x_fix.c
+    sio_fdc37c67x_fix.c
     sio_fdc37c669.c
     sio_fdc37c93x.c
     sio_fdc37c93x_fix.c
     sio_fdc37mx0x.c
-    sio_fdc37mx0x_nokbc.c
     sio_it86x1f.c
     sio_p82c604.c
     sio_pc87310.c

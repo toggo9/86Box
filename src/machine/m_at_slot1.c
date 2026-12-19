@@ -6848,8 +6848,8 @@ machine_at_m6vbe_init(const machine_t *model)
 	pci_register_slot(0x0A, PCI_CARD_NORMAL,      3, 4, 1, 2); /* Slot 03 */
 	/*pci_register_slot(0x0B, PCI_CARD_NORMAL,    4, 1, 2, 3); Assumed Slot for the ESS Solo-1 Onboard Sound Card. Board only has 3 PCI Slots */
     device_add(&via_apro133_device);
-    device_add(&via_vt82c596a_device);
-    device_add_params(&fdc37mx0x_nokbc_device, (void *) (FDC37M60X | FDC37XXX2 | FDC37C93X_NO_NVR));
+    device_add_params(&via_vt82c596a_device, (void *) VIA_PIPC_NO_KBC);
+    device_add_params(&fdc37mx0x_device, (void *) (FDC37M60X | FDC37XXX2 | FDC37C93X_NO_NVR));
     device_add(&sst_flash_39sf020_device);
     spd_register(SPD_TYPE_SDRAM, 0x7, 256); 
 
@@ -7162,36 +7162,6 @@ machine_at_e200_init(const machine_t *model)
     device_add(&w83781d_device);     /* fans: Chassis, CPU, Power; temperatures: MB, unused, CPU */
     hwm_values.temperatures[1] = 0;  /* unused */
     hwm_values.temperatures[2] -= 3; /* CPU offset */
-
-    return ret;
-}
-
-int
-machine_at_aptiva2178_init(const machine_t *model)
-{
-    int ret;
-
-    ret = bios_load_linear("roms/machines/aptiva2178/BIOS.ROM",
-                           0x00080000, 524288, 0);
-
-    if (bios_only || !ret)
-        return ret;
-
-    machine_at_common_init(model);
-
-    pci_init(PCI_CONFIG_TYPE_1);
-    pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 0, 0, 0, 0);
-    pci_register_slot(0x01, PCI_CARD_AGPBRIDGE,   1, 2, 3, 4);
-    pci_register_slot(0x02, PCI_CARD_SOUTHBRIDGE, 1, 2, 3, 4);
-    pci_register_slot(0x09, PCI_CARD_NORMAL,      1, 2, 3, 4);
-    pci_register_slot(0x0A, PCI_CARD_NORMAL,      2, 3, 4, 1);
-    pci_register_slot(0x0B, PCI_CARD_NORMAL,      3, 4, 1, 2);
-
-    device_add(&via_apro133_device);
-    device_add(&via_vt82c596b_device);
-    device_add(&sst_flash_39sf040_device);
-	device_add_params(&fdc37mx0x_nokbc_device, (void *) (FDC37M70X | FDC37XXX3 | FDC37C93X_NO_NVR | FDC37XXXX_370));
-    spd_register(SPD_TYPE_SDRAM, 0x7, 256);
 
     return ret;
 }

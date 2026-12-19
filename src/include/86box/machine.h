@@ -2581,7 +2581,6 @@ extern const device_t  pwaavnv_device;
 extern int machine_at_pwaavnv_init(const machine_t *);
 extern int             machine_at_p3v133_init(const machine_t *);
 extern int             machine_at_e200_init(const machine_t *);
-extern int             machine_at_aptiva2178_init(const machine_t *);
 /* VIA Apollo Pro 133A */
 #ifdef EMU_DEVICE_H
 extern const device_t  ms6199va_device;
