@@ -274,6 +274,13 @@ extern const device_t de220p_device;
 extern const device_t rtl8029as_device;
 extern const device_t lgy98_device;
 
+/* TI ThunderLAN (Compaq Netelligent) */
+extern const device_t compaq_netelligent_10_device;
+extern const device_t compaq_netelligent_100_device;
+extern const device_t compaq_tlan_onboard_device;
+extern const device_t compaq_tlan_onboard_old_device;
+extern const device_t compaq_tlan_nf3p_onboard_device;
+
 /* AMD LANCE */
 extern const device_t ne2100_novell_device;
 extern const device_t lance_vaxmate_device;
@@ -288,11 +295,13 @@ extern const device_t pcnet_am79c970a_device;
 extern const device_t pcnet_am79c970a_onboard_device;
 extern const device_t pcnet_am79c973_device;
 extern const device_t pcnet_am79c970_device;
+extern const device_t pcnet_am79c970_onboard_device;
 extern const device_t pcnet_am79c971_device;
 extern const device_t pcnet_am79c972_device;
 extern const device_t pcnet_am79c975_device;
 extern const device_t pcnet_am79c973_onboard_device;
 extern const device_t pcnet_am79c974_device;
+extern const device_t pcnet_am79c974_onboard_device;
 
 /* Modem */
 extern const device_t modem_device;

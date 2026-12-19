@@ -83,7 +83,8 @@
 #define FLAG_AMI_1999J_HACK     0x1000
 #define FLAG_SPITFIRE_HACK      0x2000
 #define FLAG_BX6_HACK           0x4000
-#define FLAG_PC873XX_BANKS      0x8000
+#define FLAG_DS1685_EXT         0x8000 /* DS1685-artiger Bank 1: Extended RAM ueber Reg. 50h/53h */
+#define FLAG_PC873XX_BANKS      0x0000 /* Master: Bit 15; hier laufzeitgesteuert, weil FLAG_DS1685_EXT Bit 15 belegt */
 
 #define NVR_CENTURY_AT          (RTC_CENTURY_AT << 16)
 #define NVR_CENTURY_PS          (RTC_CENTURY_PS << 16)
@@ -131,6 +132,20 @@
                                  NVR_CENTURY_ALT | FLAG_NO_NMI | FLAG_FIXED_SIZE)
 
 #ifdef _TIMER_H_
+struct _nvr_;
+
+/* Optional machine-owned transformation of values read through the data port. */
+typedef uint8_t (*nvr_read_hook_t)(struct _nvr_ *nvr,
+                                   uint16_t reg,
+                                   uint8_t value,
+                                   void *priv);
+
+/* Optional notification after a write has been processed by the generic NVR. */
+typedef void (*nvr_write_hook_t)(struct _nvr_ *nvr,
+                                 uint16_t reg,
+                                 uint8_t requested_value,
+                                 uint8_t effective_value,
+                                 void *priv);
 /* Define a generic RTC/NVRAM device. */
 typedef struct _nvr_ {
     char    *fn;   /* pathname of image file */
@@ -148,6 +163,12 @@ typedef struct _nvr_ {
     void (*start)(struct _nvr_ *);
     void (*tick)(struct _nvr_ *);
     void (*ven_save)(void);
+	
+	/* Optional system-board hooks; NULL preserves generic behaviour. */
+    nvr_read_hook_t  read_hook;
+    void            *read_hook_priv;
+    nvr_write_hook_t write_hook;
+    void            *write_hook_priv;
 
     uint8_t regs[NVR_MAXSIZE]; /* these are the registers */
 } nvr_t;
@@ -175,6 +196,8 @@ extern void nvr_time_set(void *priv);
 extern void nvr_time_set_date(void *priv);
 
 extern void nvr_reg_write(uint16_t reg, uint8_t val, void *priv);
+extern void nvr_at_set_read_hook(nvr_t *nvr, nvr_read_hook_t hook, void *priv);
+extern void nvr_at_set_write_hook(nvr_t *nvr, nvr_write_hook_t hook, void *priv);
 /* nvr_at_handler_ex() flags */
 #define NVR_AT_INDEX_WO 0x01 /* The index port takes writes only, and leaves reads to whatever else answers there. */
 

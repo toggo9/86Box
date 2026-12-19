@@ -558,7 +558,7 @@ i420ex_init(const device_t *info)
 
     if (dev->has_ide) {
         if (machine_has_flags(machine, MACHINE_IDE_SEC))
-            device_add(&ide_pci_2ch_device);
+        device_add(&ide_pci_2ch_device);
         else
             device_add(&ide_pci_device);
     }

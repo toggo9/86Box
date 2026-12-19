@@ -137,6 +137,8 @@ typedef struct pc87307_t {
     uint8_t   regs[48];
     uint8_t   ld_regs[256][256];
     uint8_t   pcregs[16];
+    uint8_t   gpio_hi;
+    uint8_t   soc_ignore;
     uint8_t   gpio[2][8];
     uint8_t   pm[0x20];
     uint16_t  superio_base;
@@ -266,6 +268,7 @@ pc87307_gpio_read(uint16_t port, void *priv)
         case 0x0000:
             if (bank == 0) {
                 uint8_t mask = dev->gpio[0][1];
+                ret |= dev->gpio_hi; /* Pins, die die Platine extern auf 1 haelt (z.B. IBM PC 300XL). */
                 pins = machine_handle_gpio(0, 0xFFFF) & 0xFF;
                 ret  = (ret & mask) | (pins & ~mask);
             }
@@ -397,8 +400,15 @@ pc97317_pm_tmr_carry(void *priv)
 }
 
 static void
-pc87307_power_off(UNUSED(pc87307_t *dev))
+pc87307_power_off(pc87307_t *dev)
 {
+    /* Compaq-BIOS: schreibt bei jedem Kaltstart 0xB0 in APCR1 (SOC gesetzt), sobald der
+       RTC-Zustand nicht "sauber" ist (z.B. nach dem Speichern im Setup). Dort darf das
+       den Emulator nicht beenden (Flag PCX730X_NO_SOC an der Maschine). Ohne Flag: Soft Off
+       wie Upstream (SNI, Win98-Shutdown). */
+    if (dev->soc_ignore)
+        return;
+
     pc87307_log("APC: ONCTL deasserted, powering off\n");
     plat_power_off();
 }
@@ -1881,10 +1891,20 @@ pc87307_close(void *priv)
     free(dev);
 }
 
+void
+pc87307_set_gpio_hi(void *priv, uint8_t mask)
+{
+    pc87307_t *dev = (pc87307_t *) priv;
+
+    dev->gpio_hi = mask;
+}
+
 static void *
 pc87307_init(const device_t *info)
 {
     pc87307_t *dev = (pc87307_t *) calloc(1, sizeof(pc87307_t));
+
+    dev->soc_ignore = !!(info->local & PCX730X_NO_SOC);
 
     dev->id = info->local & 0xff;
 

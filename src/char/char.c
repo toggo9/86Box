@@ -67,6 +67,8 @@ static const struct {
     { &lpt_prt_ps_device },
     { &lpt_prt_pcl_device },
     { &lpt_hasp_savquest_device },
+    { &lpt_ditto_device },
+    { &lpt_epat_device },
     { &lpt_bpfdd_device },
     { &lpt_bpmcd_device },
     { &char_pipe_lpt_device },

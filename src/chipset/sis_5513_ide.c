@@ -267,7 +267,7 @@ sis_5513_ide_write(int addr, uint8_t val, void *priv)
         case 0x43: /* IDE Primary Channel/Slave Drive Data Active Time Control */
         case 0x45: /* IDE Secondary Channel/Master Drive Data Active Time Control */
         case 0x47: /* IDE Secondary Channel/Slave Drive Data Active Time Control */
-            if (dev->rev >= 0xd0) 
+            if (dev->rev >= 0xd0)
                 dev->pci_conf[addr] = val & (dev->udma66 ? 0xf7 : 0xe7);
             else
                 dev->pci_conf[addr] = val & 0x07;
@@ -501,7 +501,7 @@ const device_t sis_5591_5600_ide_device = {
     .name          = "SiS 5591/(5)600 IDE controller",
     .internal_name = "sis_5591_5600_ide",
     .flags         = DEVICE_PCI,
-    .local         = 0xd1,         /* D0, but we need to distinguish them. */
+    .local         = 0xd1,    /* D0, but we need to distinguish them. */
     .init          = sis_5513_ide_init,
     .close         = sis_5513_ide_close,
     .reset         = sis_5513_ide_reset,

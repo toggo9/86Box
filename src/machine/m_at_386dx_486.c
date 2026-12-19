@@ -48,6 +48,30 @@
 #include <86box/plat_unused.h>
 #include <86box/sound.h>
 
+int
+machine_at_acervi9_init(const machine_t *model)
+{
+    int ret;
+
+    ret = bios_load_linear("roms/machines/acervi9/Acer_Vi9.bin",
+                           0x000f0000, 65536, 0);
+
+    if (bios_only || !ret)
+        return ret;
+
+    machine_at_common_init(model);
+	
+	device_add(&opti495sx_device);
+	
+	device_add_params(machine_get_kbc_device(machine), (void *) model->kbc_params);
+	
+	if (fdc_current[0] == FDC_INTERNAL)
+        device_add(&fdc_at_device);
+
+    return ret;
+}
+
+
 /* ALi M1429G */
 int
 machine_at_exp4349_init(const machine_t *model)
@@ -63,12 +87,10 @@ machine_at_exp4349_init(const machine_t *model)
     machine_at_common_init(model);
 
     device_add(&ali1429g_device);
-
     device_add_params(machine_get_kbc_device(machine), (void *) model->kbc_params);
 
     if (fdc_current[0] == FDC_INTERNAL)
         device_add(&fdc_at_device);
-
     return ret;
 }
 
@@ -94,7 +116,6 @@ machine_at_c747_init(const machine_t *model)
        desired behavior: command A9 does absolutely nothing.
      */
     device_add_params(machine_get_kbc_device(machine), (void *) model->kbc_params);
-
     device_add_params(&um866x_device, (void *) (UM82C862F | UM866X_IDE_PRI));
 
     return ret;
@@ -151,6 +172,19 @@ const device_t opti495_ami_device = {
     .config        = opti495_ami_config
 };
 
+static void
+machine_at_opti495_ami_common_init(const machine_t *model)
+{
+    machine_at_common_init(model);
+
+    device_add(&opti495sx_device);
+
+    device_add_params(machine_get_kbc_device(machine), (void *) model->kbc_params);
+
+    if (fdc_current[0] == FDC_INTERNAL)
+        device_add(&fdc_at_device);
+}
+
 int
 machine_at_opti495_ami_init(const machine_t *model)
 {
@@ -198,42 +232,72 @@ machine_at_pred1plus_init(const machine_t *model)
     return ret;
 }
 
+int
+machine_at_opti495_mr_init(const machine_t *model)
+{
+    int ret;
+
+    ret = bios_load_linear("roms/machines/mr495/opt495sx.mr",
+                           0x000f0000, 65536, 0);
+
+    if (bios_only || !ret)
+        return ret;
+
+    machine_at_opti495_ami_common_init(model);
+
+    return ret;
+}
+
+int
+machine_at_fic4386vcv_init(const machine_t *model)
+
+{
+    int ret = 0;
+    const char* fn;
+
+    /* No ROMs available */
+    if (!device_available(model->device))
+        return ret;
+
+    device_context(model->device);
+    fn = device_get_bios_file(machine_get_device(machine), device_get_config_bios("bios_versions"), 0);
+    ret = bios_load_linear(fn, 0x000f0000, 65536, 0);
+    device_context_restore();
+	
+	machine_at_common_init(model);
+
+    device_add(&via_vt82c49x_device); /* actually uses a VT82C486, but not implemented yet. */
+    device_add_params(machine_get_kbc_device(machine), (void *) model->kbc_params);
+	
+	if (fdc_current[0] == FDC_INTERNAL)
+        device_add(&fdc_at_device);
+	
+
+    return ret;
+}
+
 static const device_config_t fic4386vcv_config[] = {
     // clang-format off
     {
-        .name           = "bios",
-        .description    = "BIOS Version",
-        .type           = CONFIG_BIOS,
-        .default_string = "fic4386vcv",
-        .default_int    = 0,
-        .file_filter    = NULL,
-        .spinner        = { 0 },
-        .selection      = { { 0 } },
-        .bios           = {
-            {
-                .name          = "AMIBIOS 021293 - Revision 1.02",
-                .internal_name = "fic4386vcv_ami",
-                .bios_type     = BIOS_NORMAL, 
-                .files_no      = 1,
-                .local         = 0,
-                .size          = 65536,
-                .files         = { "roms/machines/fic4386vcv/486-4386-VC.BIN", "" }
-            },
-            {
-                .name          = "AwardBIOS v4.20 - Revision 1.15K",
-                .internal_name = "fic4386vcv",
-                .bios_type     = BIOS_NORMAL, 
-                .files_no      = 1,
-                .local         = 0,
-                .size          = 65536,
-                .files         = { "roms/machines/fic4386vcv/FIC4386VCV.BIN", "" }
-            },
+        .name = "bios_versions",
+        .description = "BIOS Versions",
+        .type = CONFIG_BIOS,
+        .default_string = "fic4386vcv_ami",
+        .default_int = 0,
+        .file_filter = "",
+        .spinner = { 0 }, /*W1*/
+        .bios = {
+            { .name = "AMIBIOS 021993", .internal_name = "fic4386vcv_ami", .bios_type = BIOS_NORMAL,
+              .files_no = 1, .local = 0, .size = 65536, .files = { "roms/machines/fic4386vcv/486-4386-VC.bin", "" } },
+            { .name = "Award 4.20 (03/25/93)", .internal_name = "fic4386vcv_award", .bios_type = BIOS_NORMAL,
+              .files_no = 1, .local = 0, .size = 65536, .files = { "roms/machines/fic4386vcv/FIC4386VCV.bin", "" } },
             { .files_no = 0 }
         },
     },
     { .name = "", .description = "", .type = CONFIG_END }
-    // clang-format on
 };
+
+
 
 const device_t fic4386vcv_device = {
     .name          = "FIC 4386-VC-V",
@@ -243,34 +307,29 @@ const device_t fic4386vcv_device = {
     .init          = NULL,
     .close         = NULL,
     .reset         = NULL,
-    .available     = NULL,
+    .available 	   = NULL,
     .speed_changed = NULL,
     .force_redraw  = NULL,
     .config        = fic4386vcv_config
 };
 
 int
-machine_at_fic4386vcv_init(const machine_t *model)
+machine_at_fic4386vio_init(const machine_t *model)
 {
-    int         ret = 0;
-    const char *fn;
+    int ret;
 
-    /* No ROMs available */
-    if (!device_available(model->device))
+    ret = bios_load_linear("roms/machines/fic4386vio/4386V.bin",
+                           0x000f0000, 65536, 0);
+
+    if (bios_only || !ret)
         return ret;
-
-    device_context(model->device);
-    fn  = device_get_bios_file(machine_get_device(machine), device_get_config_bios("bios"), 0);
-    ret = bios_load_linear(fn, 0x000f0000, 65536, 0);
 
     machine_at_common_init(model);
 
     device_add(&via_vt82c49x_device);
-
     device_add_params(machine_get_kbc_device(machine), (void *) model->kbc_params);
-
-    if (fdc_current[0] == FDC_INTERNAL)
-        device_add(&fdc_at_device);
+	device_add_params(&fdc37c6xx_device, (void *) FDC37C661);
+	device_add(machine_get_ide_device(machine));
 
     return ret;
 }

@@ -191,9 +191,34 @@ smbus_ali7101_write(uint16_t addr, uint8_t val, void *priv)
 
                     break;
 
-                case 0x4:          /* block R/W */
-                    timer_bytes++; /* count the SMBus length byte now */
-                    fallthrough;
+                case 0x4: /* block R/W */
+                    /* command write */
+                    i2c_write(i2c_smbus, smbus_addr, dev->cmd);
+                    timer_bytes++;
+
+                    if (read) { /* block read */
+                        uint8_t len = i2c_read(i2c_smbus, smbus_addr);
+                        timer_bytes++;
+                        if (len > SMBUS_ALI7101_BLOCK_DATA_SIZE)
+                            len = SMBUS_ALI7101_BLOCK_DATA_SIZE;
+                        dev->data0 = len;
+                        for (uint8_t i = 0; i < len; i++) {
+                            dev->data[i] = i2c_read(i2c_smbus, smbus_addr);
+                            timer_bytes++;
+                        }
+                    } else { /* block write */
+                        uint8_t len = dev->data0;
+                        if (len > SMBUS_ALI7101_BLOCK_DATA_SIZE)
+                            len = SMBUS_ALI7101_BLOCK_DATA_SIZE;
+                        i2c_write(i2c_smbus, smbus_addr, len);
+                        timer_bytes++;
+                        for (uint8_t i = 0; i < len; i++) {
+                            i2c_write(i2c_smbus, smbus_addr, dev->data[i]);
+                            timer_bytes++;
+                        }
+                    }
+                    dev->index = 0;
+                    break;
 
                 default:                   /* unknown */
                     dev->next_stat = 0x20; /* raise DEV_ERR */

@@ -258,6 +258,8 @@ ps1_write(uint16_t port, uint8_t val, void *priv)
     }
 }
 
+extern const device_t ps1midi_device;
+
 static void
 ps1_setup(int model)
 {
@@ -361,7 +363,7 @@ ps1_setup(int model)
         if (gfxcard[0] == VID_INTERNAL)
             device_add(&ibm_ps1_2121_device);
 
-        device_add(&ide_isa_device);
+        device_add(machine_get_ide_device(machine));
 
         if (sound_card_current[0] == SOUND_INTERNAL)
             machine_snd = device_add(machine_get_snd_device(machine));

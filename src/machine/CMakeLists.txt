@@ -59,6 +59,7 @@ add_library(mch OBJECT
     m_at_socket2.c
     m_at_socket3.c
     m_at_socket3_pci.c
+    m_at_ibm_pc700.c
     m_at_stpc.c
     m_at_socket3_4.c
     m_at_socket4.c

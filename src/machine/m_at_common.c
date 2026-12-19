@@ -123,7 +123,7 @@ machine_at_common_ide_init(const machine_t *model)
 {
     machine_at_common_init(model);
 
-    device_add(&ide_isa_device);
+    device_add(machine_get_ide_device(machine));
 }
 
 void
@@ -131,7 +131,7 @@ machine_at_ide_init(const machine_t *model)
 {
     machine_at_init(model);
 
-    device_add(&ide_isa_device);
+    device_add(machine_get_ide_device(machine));
 }
 
 void
@@ -139,5 +139,5 @@ machine_at_ps2_ide_init(const machine_t *model)
 {
     machine_at_ps2_init(model);
 
-    device_add(&ide_isa_device);
+    device_add(machine_get_ide_device(machine));
 }

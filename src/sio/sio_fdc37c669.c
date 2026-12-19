@@ -37,6 +37,7 @@ typedef struct fdc37c669_t {
     uint8_t   id;
     uint8_t   tries;
     uint8_t   has_ide;
+    uint8_t   irq_plus2;
     uint8_t   dma_map[4];
     uint8_t   irq_map[16];
     uint8_t   regs[256];
@@ -77,6 +78,17 @@ fdc37c669_fdc_handler(fdc37c669_t *dev)
         fdc_set_base(dev->fdc, ((uint16_t) dev->regs[0x20]) << 2);
 }
 
+/* Manche BIOSe (SNI D970) codieren die IRQ-Nummern in den Registern 27h/28h als
+   "IRQ minus 2" (z. B. 4 = IRQ 6, 5 = IRQ 7, 2 = IRQ 4, 1 = IRQ 3). */
+static uint8_t
+fdc37c669_irq(const fdc37c669_t *dev, uint8_t code)
+{
+    if (dev->irq_plus2 && (code != 0x00) && (code != 0x0f))
+        return code + 2;
+
+    return code;
+}
+
 static void
 fdc37c669_uart_handler(fdc37c669_t *dev, uint8_t uart)
 {
@@ -88,7 +100,7 @@ fdc37c669_uart_handler(fdc37c669_t *dev, uint8_t uart)
 
     if ((dev->regs[0x02] & pwrdn_mask) && (dev->regs[uart_reg] & 0xc0))
         serial_setup(dev->uart[uart], ((uint16_t) dev->regs[uart_reg]) << 2,
-                     (dev->regs[0x28] >> uart_shift) & 0x0f);
+                     fdc37c669_irq(dev, (dev->regs[0x28] >> uart_shift) & 0x0f));
 }
 
 static double
@@ -306,9 +318,9 @@ fdc37c669_write(uint16_t port, uint8_t val, void *priv)
         case 0x27:
             dev->regs[dev->cur_reg] = val;
             if (valxor & 0xf0)
-                fdc_set_irq(dev->fdc, val >> 4);
+                fdc_set_irq(dev->fdc, fdc37c669_irq(dev, val >> 4));
             if (valxor & 0x0f)
-                lpt_port_irq(dev->lpt, val & 0x0f);
+                lpt_port_irq(dev->lpt, fdc37c669_irq(dev, val & 0x0f));
             break;
         case 0x28:
             dev->regs[dev->cur_reg] = val;
@@ -401,6 +413,7 @@ fdc37c669_init(const device_t *info)
     fdc37c669_t *dev = (fdc37c669_t *) calloc(1, sizeof(fdc37c669_t));
 
     dev->id = next_id;
+    dev->irq_plus2 = !!(info->local & FDC37C6XX_IRQ_PLUS2);
 
     if (next_id != 1) {
         dev->fdc     = device_add_params(&fdc_at_smc_device, (void *) FDC_FLAG_PNP);

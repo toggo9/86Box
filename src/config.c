@@ -67,7 +67,6 @@
 #include <86box/hdc.h>
 #include <86box/hdc_ide.h>
 #include <86box/fdd.h>
-#include <86box/media.h>
 #include <86box/fdd_tape.h>
 #include <86box/fdd_audio.h>
 #include <86box/fdc_ext.h>
@@ -1902,27 +1901,6 @@ load_image_file(char *dest, char *p, uint8_t *ui_wp)
     return ret;
 }
 
-/* Restores the playlist that the image of a drive is from; drive is "fdd" or "cdrom", as in the keys.
-   Call it after the image itself was loaded. */
-static void
-load_playlist(ini_section_t cat, const char *drive, media_kind_t kind, int id)
-{
-    char  temp[512];
-    char  fn[MAX_IMAGE_PATH_LEN] = { 0 };
-    char *p;
-    int   index;
-
-    snprintf(temp, sizeof(temp), "%s_%02i_playlist_index", drive, id + 1);
-    index = ini_section_get_int(cat, temp, 0);
-
-    snprintf(temp, sizeof(temp), "%s_%02i_playlist", drive, id + 1);
-    p = ini_section_get_string(cat, temp, "");
-    if ((p[0] != 0x00) && load_image_file(fn, p, NULL))
-        fn[0] = 0x00;
-
-    media_set_playlist(kind, id, fn, index);
-}
-
 /* Load "USB flash drives" section: which image is in which USB port, and
    the recent images. A write-protected stick's image path carries the
    wp:// prefix, as removable media images do. */
@@ -2567,8 +2545,6 @@ load_floppy_and_cdrom_drives(void)
                           "than %i\n", c + 1, i + 1, MAX_IMAGE_PATH_LEN - 1);
             }
         }
-
-        load_playlist(cat, "fdd", MEDIA_FLOPPY, c);
     }
 
     floppy_ioctl_set_buffering(ini_section_get_int(cat, "fdd_host_buffering", 1));
@@ -2755,8 +2731,6 @@ load_floppy_and_cdrom_drives(void)
             }
         }
 
-        load_playlist(cat, "cdrom", MEDIA_CDROM, c);
-
         /* If the CD-ROM is disabled, delete all its variables. */
         if (cdrom[c].bus_type == CDROM_BUS_DISABLED) {
             sprintf(temp, "cdrom_%02i_parameters", c + 1);
@@ -2775,12 +2749,6 @@ load_floppy_and_cdrom_drives(void)
             ini_section_delete_var(cat, temp);
 
             sprintf(temp, "cdrom_%02i_image_path", c + 1);
-            ini_section_delete_var(cat, temp);
-
-            sprintf(temp, "cdrom_%02i_playlist", c + 1);
-            ini_section_delete_var(cat, temp);
-
-            sprintf(temp, "cdrom_%02i_playlist_index", c + 1);
             ini_section_delete_var(cat, temp);
 
             for (int i = 0; i < MAX_PREV_IMAGES; i++) {
@@ -5047,29 +5015,6 @@ save_image_file(char *cat, char *var, char *src)
         free(above);
 }
 
-/* Saves the playlist that the image of a drive is from, with keys as for load_playlist(). */
-static void
-save_playlist(ini_section_t cat, const char *drive, media_kind_t kind, int id, int attached)
-{
-    char temp[512];
-    char fn[MAX_IMAGE_PATH_LEN];
-    int  index = 0;
-
-    const int has_playlist = attached && media_get_playlist(kind, id, fn, sizeof(fn), &index);
-
-    snprintf(temp, sizeof(temp), "%s_%02i_playlist", drive, id + 1);
-    if (has_playlist)
-        save_image_file(cat, temp, fn);
-    else
-        ini_section_delete_var(cat, temp);
-
-    snprintf(temp, sizeof(temp), "%s_%02i_playlist_index", drive, id + 1);
-    if (has_playlist)
-        ini_section_set_int(cat, temp, index);
-    else
-        ini_section_delete_var(cat, temp);
-}
-
 /* Save "USB flash drives" section. */
 static void
 save_usb_flash_drives(void)
@@ -5082,7 +5027,8 @@ save_usb_flash_drives(void)
     uint8_t       wp;
 
     for (int c = 0; c < USB_PORTS_MAX; c++) {
-        if (usb_flash_cfg_get(c, label, fn, &wp)) {
+        /* A stick built from a folder or an archive isn't kept, as on the other drives. */
+        if (usb_flash_cfg_get(c, label, fn, &wp) && !fat_image_is_source(fn)) {
             sprintf(temp, "usb_flash_%02i_port", c + 1);
             ini_section_set_string(cat, temp, label);
             sprintf(temp, "usb_flash_%02i_fn", c + 1);
@@ -5673,7 +5619,9 @@ save_floppy_and_cdrom_drives(void)
                                    fdd_get_internal_name(fdd_get_type(&drives[c])));
 
         sprintf(temp, "fdd_%02i_fn", c + 1);
-        if (strlen(drv->image_path) == 0 || strstr(drv->image_path, "ioctl://") != NULL) {
+        if (drv->folder_image)
+            ini_section_delete_var(cat, temp);
+        else if (strlen(drv->image_path) == 0 || strstr(drv->image_path, "ioctl://") != NULL) {
             ini_section_delete_var(cat, temp);
 
             drv->read_only = 0;
@@ -5685,8 +5633,6 @@ save_floppy_and_cdrom_drives(void)
 
         sprintf(temp, "fdd_%02i_writeprot", c + 1);
         ini_section_delete_var(cat, temp);
-
-        save_playlist(cat, "fdd", MEDIA_FLOPPY, c, 1);
 
         sprintf(temp, "fdd_%02i_turbo", c + 1);
         if (fdd_get_turbo(&drives[c]) == 0)
@@ -5856,8 +5802,6 @@ save_floppy_and_cdrom_drives(void)
         else
             save_image_file(cat, temp, cdrom[c].image_path);
 
-        save_playlist(cat, "cdrom", MEDIA_CDROM, c, cdrom[c].bus_type != 0);
-
         for (int i = 0; i < MAX_PREV_IMAGES; i++) {
             sprintf(temp, "cdrom_%02i_image_history_%02i", c + 1, i + 1);
             if ((cdrom[c].image_history[i] == 0) || strlen(cdrom[c].image_history[i]) == 0)
@@ -5926,7 +5870,7 @@ save_other_removable_devices(void)
             ini_section_set_string(cat, temp, hdd_lpt_bridge_get_internal_name(rdisk_drives[c].lpt_bridge));
 
         sprintf(temp, "rdisk_%02i_image_path", c + 1);
-        if ((rdisk_drives[c].bus_type == 0) || (strlen(rdisk_drives[c].image_path) == 0))
+        if ((rdisk_drives[c].bus_type == 0) || (strlen(rdisk_drives[c].image_path) == 0) || rdisk_drives[c].folder_image)
             ini_section_delete_var(cat, temp);
         else
             save_image_file(cat, temp, rdisk_drives[c].image_path);
@@ -5975,7 +5919,7 @@ save_other_removable_devices(void)
         }
 
         sprintf(temp, "mo_%02i_image_path", c + 1);
-        if ((mo_drives[c].bus_type == 0) || (strlen(mo_drives[c].image_path) == 0))
+        if ((mo_drives[c].bus_type == 0) || (strlen(mo_drives[c].image_path) == 0) || mo_drives[c].folder_image)
             ini_section_delete_var(cat, temp);
         else
             save_image_file(cat, temp, mo_drives[c].image_path);

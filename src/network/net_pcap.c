@@ -285,12 +285,12 @@ net_pcap_thread(void *priv)
                 net_event_clear(&pcap->tx_event);
                 {
                     int packets = network_tx_popv(pcap->card, pcap->pktv, PCAP_PKT_BATCH);
-                    if (!(net_cards_conf[pcap->card->card_num].link_state & NET_LINK_DOWN)) {
-                        for (int i = 0; i < packets; i++) {
-                            h.caplen = pcap->pktv[i].len;
-                            f_pcap_sendqueue_queue(pcap->pcap_queue, &h, pcap->pktv[i].data);
-                        }
-                        f_pcap_sendqueue_transmit(pcap->pcap, pcap->pcap_queue, 0);
+                if (!(net_cards_conf[pcap->card->card_num].link_state & NET_LINK_DOWN)) {
+                    for (int i = 0; i < packets; i++) {
+                        h.caplen = pcap->pktv[i].len;
+                        f_pcap_sendqueue_queue(pcap->pcap_queue, &h, pcap->pktv[i].data);
+                    }
+                    f_pcap_sendqueue_transmit(pcap->pcap, pcap->pcap_queue, 0);
                     }
                 }
                 pcap->pcap_queue->len = 0;

@@ -42,6 +42,8 @@ typedef struct opti602_t {
     uint16_t   gpio_mask;
     uint16_t   gpio_size;
 
+    uint8_t    local;
+
     nvr_t     *nvr;
 } opti602_t;
 
@@ -69,6 +71,12 @@ opti602_gpio_write(uint16_t addr, uint8_t val, void *priv)
     opti602_t *dev = (opti602_t *) priv;
 
     dev->gpio[addr - dev->gpio_base] = val;
+
+    /* ICL ErgoPro e240/e440: Das BIOS loest den Neustart nach dem Speichern des Setups aus,
+       indem es Bit 3 am GPIO-Port setzt (in al,dx / or al,8 / out dx,al) und dann cli/hlt
+       ausfuehrt. GERATEN: Bit 3 ist die Reset-Leitung der Platine. */
+    if ((dev->local == 1) && (addr == dev->gpio_base) && (val & 0x08))
+        pc_reset_hard();
 }
 
 static uint8_t
@@ -183,6 +191,12 @@ opti602_reset(void *priv)
 
     dev->gpio[0x01] |= 0xfe;
 
+    /* ICL ErgoPro e240/e440: Das BIOS liest am GPIO-Port (Basis 120h) ein Statuswort,
+       Bit 3 muss 1 sein, sonst piept es endlos. Die uebrigen Bits sind unbekannt
+       (GERATEN: Eingaenge lesen 1, wie ein freier Bus). */
+    if (dev->local == 1)
+        dev->gpio[0x00] = 0xff;
+
     nvr_bank_set(0, 0, dev->nvr);
     opti602_gpio_recalc(dev);
 }
@@ -196,9 +210,11 @@ opti602_close(void *priv)
 }
 
 static void *
-opti602_init(UNUSED(const device_t *info))
+opti602_init(const device_t *info)
 {
     opti602_t *dev = (opti602_t *) calloc(1, sizeof(opti602_t));
+
+    dev->local = (uint8_t) info->local;
 
     io_sethandler(0x0022, 0x0001, opti602_read, NULL, NULL, opti602_write, NULL, NULL, dev);
     io_sethandler(0x0024, 0x0001, opti602_read, NULL, NULL, opti602_write, NULL, NULL, dev);
@@ -229,6 +245,20 @@ const device_t opti602_device = {
     .internal_name = "opti602",
     .flags         = 0,
     .local         = 0,
+    .init          = opti602_init,
+    .close         = opti602_close,
+    .reset         = opti602_reset,
+    .available     = NULL,
+    .speed_changed = NULL,
+    .force_redraw  = NULL,
+    .config        = NULL
+};
+
+const device_t opti602_ergopro_device = {
+    .name          = "OPTi 82C602 (ICL ErgoPro e240/e440)",
+    .internal_name = "opti602_ergopro",
+    .flags         = 0,
+    .local         = 1,
     .init          = opti602_init,
     .close         = opti602_close,
     .reset         = opti602_reset,

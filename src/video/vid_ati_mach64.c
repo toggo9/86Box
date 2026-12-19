@@ -4183,7 +4183,8 @@ mach64vt_init(const device_t *info)
     mach64_vt_pll_reset(mach64);
 
     ati_eeprom_load(&mach64->eeprom, "mach64vt1.nvr", 1);
-    rom_init(&mach64->bios_rom, BIOS_ROMVT_PATH, 0xc0000, 0x8000, 0x7fff, 0, MEM_MAPPING_EXTERNAL);
+    if (!(info->local & MACH64_FLAG_ONBOARD))
+        rom_init(&mach64->bios_rom, BIOS_ROMVT_PATH, 0xc0000, 0x8000, 0x7fff, 0, MEM_MAPPING_EXTERNAL);
     mem_mapping_disable(&mach64->bios_rom.mapping);
 
     svga->vblank_start = mach64_vblank_start;
@@ -4216,7 +4217,8 @@ mach64vt2_init(const device_t *info)
     mach64_vt_pll_reset(mach64);
 
     ati_eeprom_load(&mach64->eeprom, "mach64vt.nvr", 1);
-    rom_init(&mach64->bios_rom, BIOS_ROMVT2_PATH, 0xc0000, 0x8000, 0x7fff, 0, MEM_MAPPING_EXTERNAL);
+    if (!(info->local & MACH64_FLAG_ONBOARD))
+        rom_init(&mach64->bios_rom, BIOS_ROMVT2_PATH, 0xc0000, 0x8000, 0x7fff, 0, MEM_MAPPING_EXTERNAL);
     mem_mapping_disable(&mach64->bios_rom.mapping);
 
     svga->vblank_start = mach64_vblank_start;
@@ -5066,6 +5068,15 @@ static const device_config_t mach64ragepro_config[] = {
                 .size          = 32768,
                 .files         = { BIOS_RAGEPRO_49801_1998_PATH, "" }
             },
+			{
+                .name          = "113-40214-101, SGRAM (1998/03/13, BK3.9.0/3.082)",
+                .internal_name = "113_40214_101",
+                .bios_type     = BIOS_NORMAL,
+                .files_no      = 1,
+                .local         = 5,
+                .size          = 32768,
+                .files         = { BIOS_RAGEPRO_40214_PATH, "" }
+            },
             {
                 .name          = "113-40212-103, SGRAM (1998/09/29, BK3.9.2/3.088)",
                 .internal_name = "113_40212_103",
@@ -5074,6 +5085,15 @@ static const device_config_t mach64ragepro_config[] = {
                 .local         = 5,
                 .size          = 32768,
                 .files         = { BIOS_RAGEPRO_40212_PATH, "" }
+            },
+			{
+                .name          = "ATi Xpert XL, 113-46204-100, EDO (1998/01/13, BK3.9.0/3.079)",
+                .internal_name = "113-46204-100",
+                .bios_type     = BIOS_NORMAL,
+                .files_no      = 1,
+                .local         = 5,
+                .size          = 32768,
+                .files         = { BIOS_RAGEPRO_46204_PATH, "" }
             },
             { .files_no = 0 }
         }
@@ -5596,6 +5616,20 @@ const device_t mach64vt_device = {
     .config        = NULL
 };
 
+const device_t mach64vt_onboard_device = {
+    .name          = "ATI Mach64VT (On-Board)",
+    .internal_name = "mach64vt_onboard",
+    .flags         = DEVICE_PCI,
+    .local         = MACH64_VT | MACH64_FLAG_ONBOARD,
+    .init          = mach64vt_init,
+    .close         = mach64_close,
+    .reset         = NULL,
+    .available     = NULL,
+    .speed_changed = mach64_speed_changed,
+    .force_redraw  = mach64_force_redraw,
+    .config        = NULL
+};
+
 const device_t mach64vt2_device = {
     .name          = "ATI Mach64VT2",
     .internal_name = "mach64vt2",
@@ -5605,6 +5639,20 @@ const device_t mach64vt2_device = {
     .close         = mach64_close,
     .reset         = mach64_reset,
     .available     = mach64vt2_available,
+    .speed_changed = mach64_speed_changed,
+    .force_redraw  = mach64_force_redraw,
+    .config        = mach64vt2_config
+};
+
+const device_t mach64vt2_onboard_device = {
+    .name          = "ATI Mach64VT2 (On-Board)",
+    .internal_name = "mach64vt2_onboard",
+    .flags         = DEVICE_PCI,
+    .local         = MACH64_VT2 | MACH64_FLAG_ONBOARD,
+    .init          = mach64vt2_init,
+    .close         = mach64_close,
+    .reset         = NULL,
+    .available     = NULL,
     .speed_changed = mach64_speed_changed,
     .force_redraw  = mach64_force_redraw,
     .config        = mach64vt2_config

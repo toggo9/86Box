@@ -528,6 +528,7 @@ extern const device_t saaym_device;
 
 /* Windows Sound System */
 extern const device_t wss_device;
+extern const device_t cpq_xl_audio_device;
 extern const device_t ncr_business_audio_device;
 
 /* Yamaha YMF-7xx */

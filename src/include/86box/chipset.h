@@ -31,6 +31,8 @@ extern const device_t ali1489_device;
 extern const device_t ali1531_device;
 extern const device_t ali1541_device;
 extern const device_t ali1541_rowdecode_device;
+extern void (*ali1543_gpo2_hook)(uint8_t val);
+extern const device_t ali1543_noofs_device;
 
 #define ALI1543_SIO_370 0x10000ULL
 
@@ -60,13 +62,22 @@ extern const device_t contaq_82c597_device;
 /* C&T */
 extern const device_t ct_82c100_device;
 extern const device_t neat_device;
+extern const device_t neat_nokia_device;
 extern const device_t neat_sx_device;
 extern const device_t scat_device;
 extern const device_t scat_4_device;
 extern const device_t scat_sx_device;
 extern const device_t cs8220_device;
 extern const device_t cs8230_device;
+extern const device_t cs8230_nokia_device;
+extern const device_t cs8233_device;
 extern const device_t cs4031_device;
+
+extern const device_t   epson_e01161na_device;
+extern const device_t   epson_e01243nc_device;
+
+/* ETEQ */
+extern const device_t et6000_device;
 
 /* G2 */
 extern const device_t gc100_device;
@@ -78,14 +89,27 @@ extern const device_t grid1520_device;
 /* Headland */
 extern const device_t headland_gc10x_device;
 extern const device_t headland_gc113_device;
+extern const device_t headland_gc102pc_device;
+extern const device_t headland_ht101sx_device;
+extern const device_t headland_ht113_device;
+extern const device_t headland_pcs386sx_chipset_device;
+extern const device_t headland_ht101sx_chipset_device;
 extern const device_t headland_ht18a_device;
 extern const device_t headland_ht18b_device;
 extern const device_t headland_ht18c_device;
 extern const device_t headland_ht21c_d_device;
 extern const device_t headland_ht21e_device;
 
+extern const device_t headland_ht340c_device;
+extern const device_t headland_ht340d_device;
+
 /* IMS */
 extern const device_t ims8848_device;
+
+/* Intel 82350 */
+extern const device_t i82350_device;
+extern const device_t i82350_cram_device;
+extern void           i82350_set_board_id(const char *mfg, uint16_t product, uint8_t rev);
 
 /* Intel */
 extern const device_t intel_82335_device;
@@ -109,6 +133,7 @@ extern const device_t i440bx_no_agp_device;
 extern const device_t i440gx_device;
 extern const device_t i440zx_device;
 extern const device_t i450kx_device;
+extern const device_t i450kx_drl_device;
 extern const device_t i450gx_device;
 
 extern const device_t pceb_device;
@@ -311,6 +336,10 @@ extern const device_t lxt3_device;
 
 /* Olivetti */
 extern const device_t olivetti_eva_device;
+extern const device_t olivetti_nord_device;
+extern const device_t olivetti_ioc02_device;
+extern const device_t olivetti_m250_gate_device;
+extern void           olivetti_m250_gate_set_e_variant(int on);
 
 /* OPTi */
 extern const device_t opti283_device;
@@ -326,6 +355,7 @@ extern const device_t opti498_device;
 extern const device_t opti499_device;
 extern const device_t opti601_device;
 extern const device_t opti602_device;
+extern const device_t opti602_ergopro_device;
 extern const device_t opti802g_device;
 extern const device_t opti802g_pci_device;
 extern const device_t opti822_device;
@@ -345,6 +375,7 @@ extern const device_t sanyo_device;
 /* SiS */
 extern const device_t rabbit_device;
 extern const device_t sis_85c401_device;
+extern void           sis_85c411_set_board_id(const char *mfg, uint16_t product, uint8_t rev);
 extern const device_t sis_85c411_device;
 extern void           sis_85c411_set_board_id(const char *mfg, uint16_t product, uint8_t rev);
 extern const device_t sis_85c460_device;
@@ -360,6 +391,7 @@ extern const device_t sis_5511_device;
 extern const device_t sis_5571_device;
 extern const device_t sis_5581_device;
 extern const device_t sis_5591_1997_device;
+extern const device_t sis_5591_device;
 extern const device_t sis_530_device;
 extern const device_t sis_620_1997_device;
 extern const device_t sis_620_device;
@@ -378,6 +410,13 @@ extern const device_t stpc_lpt_device;
 /* Symphony */
 extern const device_t sl82c461_device;
 
+/* Texas Instruments */
+extern const device_t tact83000_device;
+extern const device_t tact83000_nokia_device;
+
+/* Generic */
+extern const device_t chip_device;
+
 /* UMC */
 extern const device_t umc_8886f_device;
 extern const device_t umc_8886af_device;
@@ -394,6 +433,7 @@ extern const device_t via_vt82c49x_pci_device;
 extern const device_t via_vt82c49x_pci_ide_device;
 extern const device_t via_vt82c505_device;
 extern const device_t via_vpx_device;
+extern const device_t via_vp2_device;
 extern const device_t via_vp3_device;
 extern const device_t via_mvp3_device;
 extern const device_t via_apro_device;
@@ -410,6 +450,10 @@ extern const device_t via_vt82c686a_device;
 extern const device_t via_vt82c686b_device;
 extern void           via_pipc_set_ioapic(void *priv, void *ioapic);
 extern const device_t via_vt8231_device;
+#define VIA_PIPC_NO_KBC 0x0000000100000000ULL
+
+extern int via_pipc_ide_legacy;
+extern int via_pipc_no_rtc;
 
 /* VLSI */
 /* Size of the secondary cache SRAM, for the Direct Access mode of CACHCTL. */
@@ -418,20 +462,31 @@ extern const device_t via_vt8231_device;
 #define VL82C480_CACHE_SHIFT 8
 
 extern const device_t vl82c480_device;
+extern const device_t vl82c483_device;
 extern const device_t vl82c486_device;
 extern const device_t vl82c59x_device;
 extern const device_t vl82c59x_compaq_device;
 extern const device_t vl82c59x_wildcat_device;
 extern const device_t vl82c59x_wildcat_compaq_device;
 extern const device_t vlsi_scamp_device;
+extern const device_t vlsi_topcat_device;
 
 /* WD */
+extern const device_t wd_fe3600_device;
 extern const device_t wd76c10_device;
 
 /* Miscellaneous Hardware */
+extern const device_t asus_eisa486e_device;
+extern const device_t intel403e_device;
+
 extern const device_t tulip_jumper_device;
 
 extern const device_t dell_jumper_device;
+extern const device_t dell_jumper_gl_device;
+extern const device_t dell_jumper_gmt_device;
+extern const device_t dell_jumper_gxmt_device;
+extern const device_t dell_jumper_opti4xxl_device;
+extern const device_t dell_xl_board_device;
 extern const device_t acerv10_device;
 
 extern const device_t nec_mate_unk_device;
@@ -440,11 +495,48 @@ extern const device_t pc9801bx4_cache_device;
 extern const device_t nec_bx4_pci_device;
 
 extern const device_t phoenix_486_jumper_device;
+extern const device_t phoenix_486_jumper_pb400_device;
+extern const device_t phoenix_486_jumper_pb430_device;
 extern const device_t phoenix_486_jumper_pci_device;
 extern const device_t phoenix_486_jumper_pci_pb600_device;
 extern const device_t phoenix_486_jumper_monsoon_device;
-extern const device_t phoenix_486_jumper_pb400_device;
-extern const device_t phoenix_486_jumper_pb430_device;
+
+extern const device_t d912_brd_device;
+extern const device_t d969_asic_device;
+extern const device_t d963_asic_device;
+extern const device_t d963_fdc_device;
+extern const device_t d970_asic_device;
+extern const device_t d970_fdc_device;
+extern const device_t d983_asic_device;
+
+extern const device_t compaq_security_device;
+extern const device_t deskpro_asic_device;
+extern const device_t deskpro_eeprom_device;
+
+extern const device_t pc300gl_i2c_device;
+
+extern const device_t dp_eep_device;
+extern const device_t dp_cmos_cap_device;
+
+extern const device_t cpq_tcr_device;
+extern const device_t compaq_ctrl_device;
+extern const device_t compaq_io_device;
+extern const device_t compaq_io_xl_device;
+extern const device_t cpq_osb_device;
+extern const device_t cpq_osb_pw_device;
+
+extern const device_t cpq_cmc_device;
+extern const device_t cpq_cmc_xl_device;
+extern const device_t cpq_isc_device;
+extern const device_t compaq_pio_device;
+extern const device_t compaq_pctrl_device;
+
+extern const device_t compaq_xe_device;
+extern const device_t compaq_io_xe_device;
+
+extern const device_t compaq_xl_device;
+extern const device_t compaq_xl_pboard_device;
+extern uint8_t        compaq_xl_p1_handler(void);
 
 extern const device_t ast_readout_device;
 extern const device_t ast_nvr_device;
@@ -453,6 +545,8 @@ extern const device_t ibm_pc700_readout_device;
 extern const device_t ibm_pc700_power_device;
 
 extern const device_t radisys_config_device;
+
+extern const device_t bigjim_device;
 
 extern const device_t zenith_scratchpad_device;
 #endif /*EMU_CHIPSET_H*/

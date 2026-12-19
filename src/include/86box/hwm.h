@@ -57,6 +57,7 @@ extern void vt82c686_hwm_write(uint8_t addr, uint8_t val, void *priv);
 /* Refer to specific hardware monitor implementations for the meaning of hwm_values. */
 extern hwm_values_t hwm_values;
 
+extern const device_t fsc_hermes_device;
 extern const device_t lm75_1_4a_device;
 extern const device_t lm75_w83781d_device;
 extern const device_t lm77_0_48_device;

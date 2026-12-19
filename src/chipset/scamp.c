@@ -6,12 +6,31 @@
  *
  *          This file is part of the 86Box distribution.
  *
- *          Emulation of VLSI 82C311 ("SCAMP") chipset.
+ *          Emulation of VLSI 82C310/82C311/82C311L ("SCAMP") chipset.
  *
  * Note:    The datasheet mentions that the chipset supports up to 8MB
  *          of DRAM. This is intepreted as 'being able to refresh up to
  *          8MB of DRAM chips', because it works fine with bus-based
  *          memory expansion.
+ *
+ *          The VL82C310/VL82C311/VL82C311L share one register map almost
+ *          entirely; the one software-visible, documented difference is
+ *          the read-only Version register (index 00h): real VL82C310
+ *          parts return D2h there, while VL82C311/VL82C311L parts return
+ *          D6h (VLSI Technology, "VL82C310/VL82C311/VL82C311L Advance
+ *          Information", January 1992, p.70). A BIOS that checks this
+ *          register to decide whether to use VL82C310-only features
+ *          (RAS Shut-off, JEIDA IC Memory Card, Sleep Mode) will take the
+ *          wrong path if the wrong ID is reported. This is selected via
+ *          device_t.local: local = 0 reports the VL82C311/VL82C311L ID
+ *          (vlsi_scamp_device, matching the original, already-working
+ *          machines in this tree), local = 1 reports the VL82C310 ID
+ *          (vlsi_scamp_310_device). The VL82C310-only registers
+ *          (RAMSET bit 0 RASOFF, MCDCTL, SLPCTL) are stored as plain
+ *          read/write locations with no behavioural effect either way,
+ *          same as the other configuration registers not needed for
+ *          POST (see project ANLEITUNG) - only the Version/ID byte
+ *          differs between the two device_t instances.
  *
  * Authors: Sarah Walker, <https://pcem-emulator.co.uk/>
  *
@@ -43,6 +62,7 @@
 #define CFG_DAXS       0x10
 #define CFG_FEAXS      0x11
 
+#define ID_VL82C310    0xd2
 #define ID_VL82C311    0xd6
 
 #define RAMMAP_ROMMOV  0x60
@@ -784,14 +804,14 @@ shadow_recalc(scamp_t *dev)
     }
 
     shadow_control(dev, 0xa0000, 0x4000, abaxs & 3);
-    shadow_control(dev, 0xa0000, 0x4000, abaxs & 3);
+    shadow_control(dev, 0xa4000, 0x4000, abaxs & 3);
     shadow_control(dev, 0xa8000, 0x4000, (abaxs >> 2) & 3);
-    shadow_control(dev, 0xa8000, 0x4000, (abaxs >> 2) & 3);
+    shadow_control(dev, 0xac000, 0x4000, (abaxs >> 2) & 3);
 
     shadow_control(dev, 0xb0000, 0x4000, (abaxs >> 4) & 3);
-    shadow_control(dev, 0xb0000, 0x4000, (abaxs >> 4) & 3);
+    shadow_control(dev, 0xb4000, 0x4000, (abaxs >> 4) & 3);
     shadow_control(dev, 0xb8000, 0x4000, (abaxs >> 6) & 3);
-    shadow_control(dev, 0xb8000, 0x4000, (abaxs >> 6) & 3);
+    shadow_control(dev, 0xbc000, 0x4000, (abaxs >> 6) & 3);
 
     shadow_control(dev, 0xc0000, 0x4000, caxs & 3);
     shadow_control(dev, 0xc4000, 0x4000, (caxs >> 2) & 3);
@@ -1037,12 +1057,15 @@ scamp_close(void *priv)
 }
 
 static void *
-scamp_init(UNUSED(const device_t *info))
+scamp_init(const device_t *info)
 {
     uint32_t addr;
     scamp_t *dev = (scamp_t *) calloc(1, sizeof(scamp_t));
 
-    dev->cfg_regs[CFG_ID] = ID_VL82C311;
+    /* info->local selects which real chip's Version/ID byte (index 00h,
+       read-only) is reported: 0 = VL82C311/VL82C311L (D6h, unchanged
+       default), 1 = VL82C310 (D2h). See the file header comment. */
+    dev->cfg_regs[CFG_ID] = info->local ? ID_VL82C310 : ID_VL82C311;
     dev->cfg_enable       = 1;
 
     io_sethandler(0x00e8, 0x0001,
@@ -1186,6 +1209,23 @@ const device_t vlsi_scamp_device = {
     .internal_name = "vlsi_scamp",
     .flags         = 0,
     .local         = 0,
+    .init          = scamp_init,
+    .close         = scamp_close,
+    .reset         = NULL,
+    .available     = NULL,
+    .speed_changed = NULL,
+    .force_redraw  = NULL,
+    .config        = NULL
+};
+
+/* Same chip, but reports the VL82C310's Version/ID byte (D2h instead of
+   D6h) - for boards built around a real VL82C310. See the file header
+   comment. */
+const device_t vlsi_scamp_310_device = {
+    .name          = "VLSI SCAMP (VL82C310)",
+    .internal_name = "vlsi_scamp_310",
+    .flags         = 0,
+    .local         = 1,
     .init          = scamp_init,
     .close         = scamp_close,
     .reset         = NULL,

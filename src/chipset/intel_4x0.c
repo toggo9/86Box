@@ -29,6 +29,7 @@
 #include <86box/plat_unused.h>
 #include <86box/chipset.h>
 #include <86box/spd.h>
+#include <86box/drb_probe.h>
 #include <86box/ecc.h>
 #include <86box/machine.h>
 #include <86box/agpgart.h>
@@ -109,7 +110,7 @@ i4x0_map(i4x0_t *dev, uint32_t addr, uint32_t size, int state)
         if ((machines[machine].init == machine_at_ibm_pc700_init) && (cr0 & (1 << 30)))
             flushmmucache();
         else
-            flushmmucache_nopc();
+        flushmmucache_nopc();
         /* Also invalidate the range for this block, properly fixes P2B-LS soft reset. */
         mem_invalidate_range(addr, addr + size - 1);
     }
@@ -408,9 +409,14 @@ i4x0_write(int func, int addr, UNUSED(int len), uint8_t val, void *priv)
     uint8_t *regs   = (uint8_t *) dev->regs;
     uint8_t *regs_l = (uint8_t *) dev->regs_locked;
 
-    if (func > 0)
+    /* Let a DRAM row sizing aid follow the DRBs the BIOS writes. */
+    if ((addr >= 0x60) && (addr <= 0x67))
+        drb_probe_write(addr - 0x60, val);
+	if ((func == 0) && (addr >= 0x60) && (addr <= 0x67) && (dev->type == INTEL_440EX) && (machines[machine].init == machine_at_pc300gl_ex_init)) {
+        regs[addr] = val;
         return;
-
+    }
+	
     if (func == 0)
         switch (addr) {
             case 0x04: /*Command register*/

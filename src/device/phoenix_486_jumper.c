@@ -118,7 +118,7 @@ phoenix_486_jumper_write(UNUSED(uint16_t addr), uint8_t val, void *priv)
         if (gfxcard[0] != 0x01)
             dev->jumper |= 0x10;
     } else if (dev->type == PHOENIX_JUMPER_PB400)
-        dev->jumper = val & 0xfb;
+        dev->jumper = val & 0xfb;	
     else if (dev->type == PHOENIX_JUMPER_PB430)
         dev->jumper = (val & 0xdf) | 0x9f;
     else

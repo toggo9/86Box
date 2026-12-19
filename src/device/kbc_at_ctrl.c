@@ -160,6 +160,8 @@ typedef struct atkbc_t {
     uint8_t (*write_cmd_ven)(void *priv, uint8_t val);
 
     void (*p2_write_hook)(void *priv, uint8_t old_p2, uint8_t new_p2);
+    int (*data_hook)(void *priv, int is_write, uint8_t *val);
+    void *data_hook_priv;
     void *p2_priv;
 
     void (*wire_hook)(void *priv, int channel, uint8_t val);
@@ -557,8 +559,7 @@ kbc_at_poll_at(atkbc_t *dev)
         case STATE_RESET:
             if (dev->status & STAT_IFULL) {
                 dev->status = ((dev->status & 0x0f) | 0x10) & ~STAT_IFULL;
-                if ((dev->status & STAT_CD) && (dev->ib == 0xaa))
-                    kbc_at_process_cmd(dev);
+                 if ((dev->status & STAT_CD) && ((dev->ib == 0xaa) || ((dev->flags & KBC_VEN_MASK) == KBC_VEN_PHOENIX)))                    kbc_at_process_cmd(dev);
             }
             break;
         case STATE_KBC_AMI_OUT:
@@ -722,8 +723,7 @@ kbc_at_poll_ps2(atkbc_t *dev)
         case STATE_RESET:
             if (dev->status & STAT_IFULL) {
                 dev->status = ((dev->status & 0x0f) | 0x10) & ~STAT_IFULL;
-                if ((dev->status & STAT_CD) && (dev->ib == 0xaa))
-                    kbc_at_process_cmd(dev);
+                 if ((dev->status & STAT_CD) && ((dev->ib == 0xaa) || ((dev->flags & KBC_VEN_MASK) == KBC_VEN_PHOENIX)))                    kbc_at_process_cmd(dev);
             }
             break;
         case STATE_KBC_AMI_OUT:
@@ -874,7 +874,7 @@ write_p2(atkbc_t *dev, uint8_t val)
             flushmmucache();
             if ((kbc_ven == KBC_VEN_ALI) ||
                 (machines[machine].init == machine_at_spc7700plw_init) ||
-                (machines[machine].init == machine_at_pl4600c_init))
+                (machines[machine].init == machine_at_presario7100486_init))
                 smbase = 0x00030000;
 
             /* Yes, this is a hack, but until someone gets ahold of the real PCD-2L
@@ -1032,6 +1032,18 @@ write_cmd_data_vectra(void *priv, uint8_t val)
     }
     return 0;
 }
+
+static uint8_t
+write_cmd_zenith(UNUSED(void *priv), uint8_t val)
+{
+    /*
+       Zenith Data Systems "System Control Processor": the BIOS sends a
+       command sequence of its own to it (B7h/76h/92h/04h and B8h/F8h/4Bh/69h).
+       F8h must not pulse the CPU reset line like it does on a standard 8042.
+     */
+    return (val == 0xf8) ? 0 : 1;
+}
+
 
 static uint8_t
 write_cmd_acer(void *priv, uint8_t val)
@@ -2807,10 +2819,9 @@ kbc_at_port_1_write(uint16_t port, uint8_t val, void *priv)
 
     kbc_at_log("ATkbc: [%04X:%08X] write(%04X) = %02X\n", CS, cpu_state.pc, port, val);
 
-    /* The host may write the next byte before the pending parameter was consumed; take it
-       first instead of silently overwriting it, fix BIOS not waiting for IBF to clear. */
-    if ((dev->status & STAT_IFULL) && dev->wantdata && (dev->state == STATE_KBC_PARAM))
-        kbc_param_take(dev);
+    /* Optional board hook: takes over port 60h (e.g. firmware download into the KBC). */
+    if ((dev->data_hook != NULL) && dev->data_hook(dev->data_hook_priv, 1, &val))
+        return;
 
     dev->status &= ~STAT_CD;
 
@@ -2850,6 +2861,25 @@ kbc_at_port_2_write(uint16_t port, uint8_t val, void *priv)
         kbc_param_take(dev);
 
     dev->status |= STAT_CD;
+	
+	/* BEGIN KBC FAST A20 COMMANDS */
+    /*
+     * Some firmware issues the direct 8042 DDh/DFh Gate A20 commands as soon
+     * as IBF becomes clear.  A controller carrying the opt-in flag completes
+     * those commands on the I/O write, preventing a later byte from replacing
+     * an unprocessed command in the generic asynchronous input buffer.
+     */
+    if ((dev->flags & KBC_FLAG_FAST_A20_COMMANDS) &&
+        fast_a20 &&
+        ((val == 0xdd) || (val == 0xdf))) {
+        write_p2_fast_a20(dev, (dev->p2 & 0xfd) | (val & 0x02));
+
+        dev->wantdata = 0;
+        dev->state    = STATE_MAIN_IBF;
+        dev->status  &= ~STAT_IFULL;
+        return;
+    }
+    /* END KBC FAST A20 COMMANDS */
 
     if (fast_a20 && (val == 0xd1)) {
         kbc_at_log("ATkbc: write P2\n");
@@ -2911,6 +2941,9 @@ kbc_at_port_1_read(uint16_t port, void *priv)
 {
     atkbc_t *dev     = (atkbc_t *) priv;
     uint8_t  ret     = 0xff;
+
+    if ((dev->data_hook != NULL) && dev->data_hook(dev->data_hook_priv, 0, &ret))
+        return ret;
 
     if (machine_has_flags_ex(MACHINE_PS2_KBC))
         cycles -= ISA_CYCLES(8);
@@ -3090,6 +3123,15 @@ kbc_at_set_p2_write_hook(void *priv,
     dev->p2_priv       = p2_priv;
 }
 
+void
+kbc_at_set_data_hook(void *priv, int (*data_hook)(void *priv, int is_write, uint8_t *val), void *hook_priv)
+{
+    atkbc_t *dev = (atkbc_t *) priv;
+
+    dev->data_hook      = data_hook;
+    dev->data_hook_priv = hook_priv;
+}
+
 /* Watch the bytes the keyboard (channel 1) and the auxiliary device
    (channel 2) send over their lines, as a Super I/O chip's wake-up logic
    does. */
@@ -3247,6 +3289,10 @@ kbc_at_init(const device_t *info)
         case KBC_VEN_HP_VECTRA:
             dev->write_cmd_data_ven = write_cmd_data_vectra;
             dev->write_cmd_ven = write_cmd_vectra;
+            break;
+			
+		case KBC_VEN_ZENITH:
+            dev->write_cmd_ven = write_cmd_zenith;
             break;
 
         case KBC_VEN_TOSHIBA:

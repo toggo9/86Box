@@ -350,7 +350,7 @@ chips_69000_write_multimedia(chips_69000_t* chips, uint8_t val)
         default:
             break;
     }
-    chips->mm_regs[chips->mm_index] = val;
+            chips->mm_regs[chips->mm_index] = val;
 
     if (chips->mm_index >= 0x1e && chips->mm_index <= 0x42)
         chips_69000_update_overlay(chips);
@@ -2295,7 +2295,7 @@ chips_69000_in(uint16_t addr, void *priv)
                     temp = svga_in(addr, svga);
                     break;
                 default:
-                    temp = 0xff;
+                temp = 0xff;
                     break;
             }
             break;
@@ -3223,6 +3223,9 @@ chips_69000_init(const device_t *info)
     io_sethandler(0x03a0, 0x0040, chips_69000_in, NULL, NULL, chips_69000_out, NULL, NULL, chips);
 
     pci_add_card(info->local ? PCI_ADD_VIDEO : PCI_ADD_NORMAL, chips_69000_pci_read, chips_69000_pci_write, chips, &chips->slot);
+	
+	if (DEVICE_AGP)
+		pci_add_card(info->local ? PCI_ADD_AGP : PCI_ADD_VIDEO, chips_69000_pci_read, chips_69000_pci_write, chips, &chips->slot);
 
     chips->svga.bpp              = 8;
     chips->svga.miscout          = 1;
@@ -3322,6 +3325,20 @@ const device_t chips_69000_onboard_device = {
     .name          = "Chips & Technologies B69000 On-Board",
     .internal_name = "chips_69000_onboard",
     .flags         = DEVICE_PCI,
+    .local         = 1,
+    .init          = chips_69000_init,
+    .close         = chips_69000_close,
+    .reset         = chips_69000_reset,
+    .available     = chips_69000_available,
+    .speed_changed = chips_69000_speed_changed,
+    .force_redraw  = chips_69000_force_redraw,
+    .config        = NULL
+};
+
+const device_t chips_69000_onboard_agp_device = {
+    .name          = "Chips & Technologies B69000 On-Board AGP",
+    .internal_name = "chips_69000_onboard_agp",
+    .flags         = DEVICE_AGP,
     .local         = 1,
     .init          = chips_69000_init,
     .close         = chips_69000_close,

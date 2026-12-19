@@ -18,12 +18,18 @@
 #include <string.h>
 #include <wchar.h>
 #include <86box/86box.h>
+
 #include <86box/mem.h>
 #include <86box/io.h>
 #include <86box/rom.h>
 #include <86box/device.h>
 #include <86box/pci.h>
 #include <86box/chipset.h>
+#include <86box/ioapic_routes.h>
+#include <86box/timer.h>
+#include <86box/fdd.h>
+#include <86box/fdc.h>
+#include <86box/fdc_ext.h>
 #include <86box/hdc.h>
 #include <86box/hdc_ide.h>
 #include <86box/keyboard.h>
@@ -38,10 +44,18 @@
 #include <86box/network.h>
 #include "cpu.h"
 #include <86box/machine.h>
+#include <86box/thread.h>
+#include <86box/network.h>
 #include <86box/sound.h>
 #include <86box/clock.h>
 #include <86box/snd_ac97.h>
 #include <86box/scsi.h>
+#include <86box/scsi_aic7890.h>
+#include <86box/i2c.h>
+#include <86box/nvr.h>
+#include <86box/acpi.h>
+#include <86box/hp_vlboard.h>
+
 
 /* ALi ALADDiN-PRO II */
 int
@@ -58,16 +72,15 @@ machine_at_m729_init(const machine_t *model)
     machine_at_common_init(model);
 
     pci_init(PCI_CONFIG_TYPE_1);
-    pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE,     0, 0, 0, 0);
-    pci_register_slot(0x01, PCI_CARD_AGPBRIDGE,       1, 2, 0, 0);
-    pci_register_slot(0x07, PCI_CARD_SOUTHBRIDGE,     1, 2, 3, 4);
+    pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 0, 0, 0, 0);
+    pci_register_slot(0x01, PCI_CARD_AGPBRIDGE, 1, 2, 0, 0);
+    pci_register_slot(0x07, PCI_CARD_SOUTHBRIDGE, 1, 2, 3, 4);
     pci_register_slot(0x0F, PCI_CARD_SOUTHBRIDGE_IDE, 1, 2, 3, 4);
     pci_register_slot(0x03, PCI_CARD_SOUTHBRIDGE_PMU, 1, 2, 3, 4);
     pci_register_slot(0x02, PCI_CARD_SOUTHBRIDGE_USB, 1, 2, 3, 4);
-    pci_register_slot(0x14, PCI_CARD_NORMAL,          1, 2, 3, 4);
-    pci_register_slot(0x12, PCI_CARD_NORMAL,          2, 3, 4, 1);
-    pci_register_slot(0x10, PCI_CARD_NORMAL,          3, 4, 1, 2);
-
+    pci_register_slot(0x14, PCI_CARD_NORMAL, 1, 2, 3, 4);
+    pci_register_slot(0x12, PCI_CARD_NORMAL, 2, 3, 4, 1);
+    pci_register_slot(0x10, PCI_CARD_NORMAL, 3, 4, 1, 2);
     device_add(&ali1621_device);
     device_add(&ali1543c_device); /* +0 */
     device_add(&winbond_flash_w29c010_device);
@@ -297,7 +310,6 @@ machine_at_kn97_init(const machine_t *model)
     pci_register_slot(0x0B, PCI_CARD_NORMAL,      2, 3, 4, 1);
     pci_register_slot(0x0C, PCI_CARD_NORMAL,      1, 2, 3, 4);
     pci_register_slot(0x0D, PCI_CARD_NORMAL,      4, 1, 2, 3);
-
     device_add(&i440fx_device);
     device_add(&piix3_device);
     device_add_params(machine_get_kbc_device(machine), (void *) model->kbc_params);
@@ -370,6 +382,269 @@ machine_at_dualfortress_init(const machine_t *model)
     device_add_params(&fdc37c93x_device, (void *) (FDC37XXX5 | FDC37C93X_NORMAL));
     device_add(&intel_flash_bxt_device);
     device_add(&lm78_device); /* no reporting in BIOS */
+
+    return ret;
+}
+
+int
+machine_at_dfort_init(const machine_t *model)
+{
+    int ret;
+
+    ret = bios_load_linear("roms/machines/dfort/FORTM03.ROM",
+                           0x000c0000, 262144, 0);
+
+    if (bios_only || !ret)
+        return ret;
+
+    machine_at_common_init(model);
+
+    pci_init(PCI_CONFIG_TYPE_1);
+    pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 0, 0, 0, 0);
+    pci_register_slot(0x07, PCI_CARD_SOUTHBRIDGE, 1, 2, 3, 4);
+	pci_register_slot(0x11, PCI_CARD_NORMAL,      4, 1, 2, 3);
+	pci_register_slot(0x12, PCI_CARD_NORMAL,      3, 4, 1, 2);
+	pci_register_slot(0x13, PCI_CARD_NORMAL,      2, 3, 4, 1);
+	pci_register_slot(0x14, PCI_CARD_NORMAL,      1, 2, 3, 4);
+    device_add(&i440fx_device);
+    device_add(&piix3_ioapic_device);
+    device_add(&integrated_cpu_lapic_device);
+    device_add_params(&fdc37c93x_device, (void *) (FDC37XXX5 | FDC37C93X_NORMAL));
+    device_add(&intel_flash_bxt_device);
+	device_add(&lm78_device);
+	
+	if (sound_card_current[0] == SOUND_INTERNAL)
+        machine_snd = device_add(machine_get_snd_device(machine));
+
+    return ret;
+}
+
+extern int  piix_smi_hold_quirk;
+extern void pc87307_set_gpio_hi(void *priv, uint8_t mask);
+
+int
+machine_at_pc300xl_init(const machine_t *model)
+{
+    int   ret;
+	void *sio;
+
+    ret = bios_load_intel("roms/machines/pc300xl/1017DU0M.BIO",
+                          "roms/machines/pc300xl/1017DU0M.RCV",
+                          262144, 1);
+
+    if (bios_only || !ret)
+        return ret;
+
+    machine_at_common_init(model);
+
+    pci_init(PCI_CONFIG_TYPE_1);
+    pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 0, 0, 0, 0);
+    pci_register_slot(0x07, PCI_CARD_SOUTHBRIDGE, 0, 0, 0, 4);
+    pci_register_slot(0x11, PCI_CARD_NORMAL,      1, 3, 2, 4);
+    pci_register_slot(0x13, PCI_CARD_NORMAL,      2, 1, 3, 4);
+    pci_register_slot(0x0B, PCI_CARD_NORMAL,      3, 2, 1, 4);
+    pci_register_slot(0x0D, PCI_CARD_NORMAL,      4, 3, 2, 1);
+
+    device_add(&i440fx_device);
+    device_add(&piix3_device);
+    piix_smi_hold_quirk = 1;
+    sio = device_add_params(&pc87307_device, (void *) (PCX730X_AMI | PCX7307_PC87307));
+    pc87307_set_gpio_hi(sio, 0x20); /* GPIO 5 wird von der Platine auf 1 gehalten */
+    device_add(&intel_flash_bxt_ami_device);
+
+    return ret;
+}
+
+int
+machine_at_ms6109_init(const machine_t *model)
+{
+    int ret;
+
+    ret = bios_load_linear("roms/machines/ms6109/W609MS10.BIN",
+                           0x000e0000, 131072, 0);
+
+    if (bios_only || !ret)
+        return ret;
+
+    machine_at_common_init(model);
+
+    pci_init(PCI_CONFIG_TYPE_1);
+    pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 0, 0, 0, 0);
+    pci_register_slot(0x07, PCI_CARD_SOUTHBRIDGE, 0, 0, 0, 0);
+    pci_register_slot(0x0C, PCI_CARD_NORMAL,      1, 2, 3, 4);
+    pci_register_slot(0x0D, PCI_CARD_NORMAL,      2, 3, 4, 1);
+    pci_register_slot(0x0E, PCI_CARD_NORMAL,      3, 4, 1, 2);
+    pci_register_slot(0x0F, PCI_CARD_NORMAL,      4, 1, 2, 3);
+    device_add(&i440fx_device);
+    device_add(&piix3_device);
+    device_add_params(machine_get_kbc_device(machine), (void *) model->kbc_params);
+    device_add_params(&w83877_device, (void *) (W83877F | W83877_250));
+    device_add(&sst_flash_29ee010_device);
+
+    return ret;
+}
+
+int
+machine_at_d992_init(const machine_t *model)
+{
+    int ret;
+
+    ret = bios_load_linear("roms/machines/d992/BIOS.ROM",
+                           0x00080000, 524288, 0);
+
+    if (bios_only || !ret)
+        return ret;
+
+    machine_at_common_init(model);
+    device_add_params(machine_get_kbc_device(machine), (void *) model->kbc_params);
+
+    pci_init(PCI_CONFIG_TYPE_1);
+    pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 0, 0, 0, 0);
+    pci_register_slot(0x01, PCI_CARD_SOUTHBRIDGE, 0, 0, 0, 0);
+	pci_register_slot(0x02, PCI_CARD_SCSI,        0, 0, 0, 0);
+    pci_register_slot(0x04, PCI_CARD_BRIDGE,      0, 0, 0, 0);
+    pci_register_slot(0x03, PCI_CARD_VIDEO,       0, 0, 0, 0);
+    pci_register_slot(0x0C, PCI_CARD_NORMAL,      1, 2, 3, 4);
+    pci_register_slot(0x0D, PCI_CARD_NORMAL,      2, 3, 4, 1);
+    pci_register_slot(0x0E, PCI_CARD_NORMAL,      3, 4, 1, 2);
+    pci_register_slot(0x0F, PCI_CARD_NORMAL,      4, 1, 2, 3);
+
+    device_add(&i440fx_device);
+    device_add(&piix3_device);
+    device_add_params(&fdc37c669_device, (void *) (FDC37C6XX_IRQ_PLUS2));
+    device_add(&d963_fdc_device);
+    device_add(&amd_flash_29f040_device);
+    if (gfxcard[0] == VID_INTERNAL)
+        device_add(machine_get_vid_device(machine));
+	
+	static const ioapic_legacy_irq_routing_t irq_routing = {
+            .irq_to_intin  = IOAPIC_LEGACY_IRQ_ROUTE_ISA,
+            .pirq_to_intin = IOAPIC_PIRQ_ROUTE_82093AA
+        };
+        void *ioapic = device_add_params(&ioapic_validated_up_device,
+                                         (void *) IOAPIC_TOPOLOGY_UP_APIC_DEFAULT);
+
+        ioapic_set_legacy_irq_routing(ioapic, &irq_routing);
+
+    device_add(&d963_asic_device);
+
+    return ret;
+}
+
+int
+machine_at_tahoeii_init(const machine_t *model)
+
+{
+    int ret = 0;
+    const char* fn;
+
+    /* No ROMs available */
+    if (!device_available(model->device))
+        return ret;
+
+    device_context(model->device);
+    fn = device_get_bios_file(machine_get_device(machine), device_get_config_bios("bios_versions"), 0);
+    ret = bios_load_linear(fn, 0x000e0000, 131072, 0);
+    device_context_restore();
+	
+	machine_at_common_init(model);
+
+    pci_init(PCI_CONFIG_TYPE_1);
+    pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 0, 0, 0, 0); /* Onboard */
+	pci_register_slot(0x07, PCI_CARD_SOUTHBRIDGE, 1, 2, 3, 4); /* Onboard */
+	pci_register_slot(0x0A, PCI_CARD_NORMAL, 	  1, 2, 3, 4); /* Onboard */
+	pci_register_slot(0x0B, PCI_CARD_NORMAL,      4, 1, 2, 3); /* Slot 01 */
+	pci_register_slot(0x0C, PCI_CARD_NORMAL,      3, 4, 1, 2); /* Slot 02 */
+	pci_register_slot(0x0D, PCI_CARD_NORMAL,      2, 3, 4, 1); /* Slot 03 */
+	pci_register_slot(0x0E, PCI_CARD_NORMAL,      1, 2, 3, 4); /* Slot 04 */
+    device_add(&i440fx_device);
+    device_add(&piix3_ioapic_device);
+	device_add(&ioapic_device);
+    device_add_params(&fdc37c669_device, (void *) FDC37C6XX_370);
+    device_add_params(machine_get_kbc_device(machine), (void *) model->kbc_params);
+	device_add(ics9xxx_get(ICS9150_08));
+    device_add(&sst_flash_29ee010_device);
+	device_add(&ioapic_device);
+
+    return ret;
+}
+
+static const device_config_t tahoeii_config[] = {
+    // clang-format off
+    {
+        .name = "bios_versions",
+        .description = "BIOS Versions",
+        .type = CONFIG_BIOS,
+        .default_string = "tahoe_award",
+        .default_int = 0,
+        .file_filter = "",
+        .spinner = { 0 }, /*W1*/
+        .bios = {
+            { .name = "AwardBIOS v4.51PG Version Beta (04/22/1997)", .internal_name = "tahoe_award", .bios_type = BIOS_NORMAL,
+              .files_no = 1, .local = 0, .size = 131072, .files = { "roms/machines/tahoeii/P2AWDP01.BIN", "" } },
+            { .name = "AMIBIOS Version 1.00", .internal_name = "ami_100", .bios_type = BIOS_NORMAL,
+              .files_no = 1, .local = 0, .size = 131072, .files = { "roms/machines/tahoeii/2tynet02.rom", "" } },
+            { .name = "AMIBIOS Version 1.04", .internal_name = "ami_104", .bios_type = BIOS_NORMAL,
+              .files_no = 1, .local = 0, .size = 131072, .files = { "roms/machines/tahoeii/P2AMDP10.rom", "" } },
+			{ .name = "AMIBIOS Version 2.00", .internal_name = "ami_200", .bios_type = BIOS_NORMAL,
+              .files_no = 1, .local = 0, .size = 131072, .files = { "roms/machines/tahoeii/P2AMDP20.rom", "" } },
+			{ .name = "AMIBIOS Version 2.02", .internal_name = "ami_202", .bios_type = BIOS_NORMAL,
+              .files_no = 1, .local = 0, .size = 131072, .files = { "roms/machines/tahoeii/TAHOD202.002", "" } },	
+			{ .name = "AMIBIOS Version 2.08", .internal_name = "ami_208", .bios_type = BIOS_NORMAL,
+              .files_no = 1, .local = 0, .size = 131072, .files = { "roms/machines/tahoeii/p2amdp28.rom", "" } },
+            
+        },
+    },
+    { .name = "", .description = "", .type = CONFIG_END }
+    // clang-format on
+};
+
+
+
+const device_t tahoeii_device = {
+    .name          = "Tyan S1682D (Tahoe II)",
+    .internal_name = "tahoeii",
+    .flags         = 0,
+    .local         = 0,
+    .init          = NULL,
+    .close         = NULL,
+    .reset         = NULL,
+    .available     = NULL,
+    .speed_changed = NULL,
+    .force_redraw  = NULL,
+    .config        = tahoeii_config
+};
+
+/* i440LX */
+int
+machine_at_sbc775_init(const machine_t *model)
+{
+    int ret;
+
+    ret = bios_load_linear("roms/machines/sbc775/775v110-66ce6f0e7ad1e689716485.bin",
+                           0x000e0000, 131072, 0);
+
+    if (bios_only || !ret)
+        return ret;
+
+    machine_at_common_init(model);
+
+    pci_init(PCI_CONFIG_TYPE_1);
+    pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 0, 0, 0, 0);
+    pci_register_slot(0x07, PCI_CARD_SOUTHBRIDGE, 1, 2, 3, 4);
+    pci_register_slot(0x11, PCI_CARD_NORMAL,      1, 2, 3, 4);
+    pci_register_slot(0x12, PCI_CARD_NORMAL,      4, 1, 2, 3);
+    pci_register_slot(0x13, PCI_CARD_NORMAL,      3, 4, 1, 2);
+    pci_register_slot(0x14, PCI_CARD_NORMAL,      2, 3, 4, 1);
+    pci_register_slot(0x01, PCI_CARD_AGPBRIDGE,   1, 2, 3, 4);
+    device_add(&i440lx_device);
+    device_add(&piix4_device);
+    device_add_params(&w83977_device, (void *) (W83977TF | W83977_AMI | W83977_NO_NVR));
+    device_add(&intel_flash_bxt_device);
+    spd_register(SPD_TYPE_SDRAM, 0xF, 256);
+	
+	if (gfxcard[0] == VID_INTERNAL)
+        device_add(machine_get_vid_device(machine));
 
     return ret;
 }
@@ -457,142 +732,6 @@ machine_at_lx6_init(const machine_t *model)
     device_add_params(&w83977_device, (void *) (W83977TF | W83977_AMI | W83977_NO_NVR));
     device_add(&sst_flash_29ee010_device);
     spd_register(SPD_TYPE_SDRAM, 0xF, 256);
-
-    return ret;
-}
-
-static const device_config_t qdilegendv_config[] = {
-    // clang-format off
-    {
-        .name           = "bios",
-        .description    = "BIOS Version",
-        .type           = CONFIG_BIOS,
-        .default_string = "qdilegendv",
-        .default_int    = 0,
-        .file_filter    = NULL,
-        .spinner        = { 0 },
-        .selection      = { { 0 } },
-        .bios           = {
-            {
-                .name          = "AwardBIOS v4.51PG - Revision 1.1SL",
-                .internal_name = "qdilegendv_11sl",
-                .bios_type     = BIOS_NORMAL,
-                .files_no      = 1,
-                .local         = 0,
-                .size          = 262144,
-                .files         = { "roms/machines/qdilegendv/L5_v11sl.bin", "" }
-            },
-            {
-                .name          = "AwardBIOS v4.51PG - Revision 1.3SL",
-                .internal_name = "qdilegendv_13sl",
-                .bios_type     = BIOS_NORMAL,
-                .files_no      = 1,
-                .local         = 0,
-                .size          = 262144,
-                .files         = { "roms/machines/qdilegendv/L5_v13sl.bin", "" }
-            },
-            {
-                .name          = "AwardBIOS v4.51PG - Revision 1.8SL",
-                .internal_name = "qdilegendv_18sl",
-                .bios_type     = BIOS_NORMAL,
-                .files_no      = 1,
-                .local         = 0,
-                .size          = 262144,
-                .files         = { "roms/machines/qdilegendv/L5_V18SL.BIN", "" }
-            },
-            {
-                .name          = "AwardBIOS v4.51PG - Revision 1.8SL (OKI)",
-                .internal_name = "qdilegendv_18sl_oki",
-                .bios_type     = BIOS_NORMAL,
-                .files_no      = 1,
-                .local         = 0,
-                .size          = 262144,
-                .files         = { "roms/machines/qdilegendv/legend-v-oki.bin", "" }
-            },
-            {
-                .name          = "AwardBIOS v4.51PG - Revision 2.0SL",
-                .internal_name = "qdilegendv",
-                .bios_type     = BIOS_NORMAL,
-                .files_no      = 1,
-                .local         = 0,
-                .size          = 262144,
-                .files         = { "roms/machines/qdilegendv/L5_V20SL.BIN", "" }
-            },
-            { .files_no = 0 }
-        },
-    },
-    {
-        .name           = "enable_hwm",
-        .description    = "Hardware Monitor",
-        .type           = CONFIG_BINARY,
-        .default_string = NULL,
-        .default_int    = 1,
-        .file_filter    = NULL,
-        .spinner        = { 0 },
-        .selection      = { { 0 } },
-        .bios           = { { 0 } }
-    },
-    { .name = "", .description = "", .type = CONFIG_END }
-    // clang-format on
-};
-
-const device_t qdilegendv_device = {
-    .name          = "QDI Legend V",
-    .internal_name = "qdilegendv",
-    .flags         = 0,
-    .local         = 0,
-    .init          = NULL,
-    .close         = NULL,
-    .reset         = NULL,
-    .available     = NULL,
-    .speed_changed = NULL,
-    .force_redraw  = NULL,
-    .config        = qdilegendv_config
-};
-
-int
-machine_at_qdilegendv_init(const machine_t *model)
-{
-    int         ret = 0;
-    uint8_t     enable_hwm;
-    const char *fn;
-
-    if (!device_available(model->device))
-        return ret;
-
-    device_context(model->device);
-    fn  = device_get_bios_file(machine_get_device(machine), device_get_config_bios("bios"), 0);
-    ret = bios_load_linear(fn, 0x000c0000, 262144, 0);
-    enable_hwm = machine_get_config_int("enable_hwm");
-    device_context_restore();
-
-    if (bios_only || !ret)
-        return ret;
-
-    machine_at_common_init(model);
-
-    pci_init(PCI_CONFIG_TYPE_1);
-    pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 0, 0, 0, 0);
-    pci_register_slot(0x07, PCI_CARD_SOUTHBRIDGE, 0, 0, 0, 4);
-    pci_register_slot(0x09, PCI_CARD_NORMAL,      1, 2, 3, 4);
-    pci_register_slot(0x0A, PCI_CARD_NORMAL,      2, 3, 4, 1);
-    pci_register_slot(0x0B, PCI_CARD_NORMAL,      3, 4, 1, 2);
-    pci_register_slot(0x0C, PCI_CARD_NORMAL,      4, 1, 2, 3);
-    pci_register_slot(0x01, PCI_CARD_AGPBRIDGE,   1, 2, 3, 4);
-
-    device_add(&i440lx_device);
-    device_add(&piix4_device);
-    device_add_params(&pc87309_device, (void *) (PCX730X_AMI | PC87309_PC87309));
-    device_add(&sst_flash_29ee020_device);
-    spd_register(SPD_TYPE_SDRAM, 0x7, 256);
-
-    /* The LM78 Hardware Monitor on this board is optional. */
-    if (enable_hwm) {
-        device_add(&lm78_device); /* fans: BAK, CHS, CPU; temperatures: MB/System, unused, unused */
-        /* BIOS reports any value below 2657 RPM as 0 RPM */
-        hwm_values.fans[2]     += 3000; /* CPU fan; has a weird offset, this reports as 3000 RPM */
-        hwm_values.voltages[1]  = 1500; /* VTT */
-    }
 
     return ret;
 }
@@ -713,6 +852,246 @@ machine_at_bravomst6233_init(const machine_t *model)
 }
 
 int
+machine_at_amiatlantis_init(const machine_t *model)
+{
+    int ret;
+
+    ret = bios_load_linear("roms/machines/amiatlantis/S773P.ROM",
+                           0x000c0000, 262144, 0);
+
+    if (bios_only || !ret)
+        return ret;
+
+    machine_at_common_init(model);
+
+    pci_init(PCI_CONFIG_TYPE_1);
+    pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 0, 0, 0, 0);
+    pci_register_slot(0x07, PCI_CARD_SOUTHBRIDGE, 0, 0, 0, 4);
+    pci_register_slot(0x08, PCI_CARD_NORMAL,      1, 2, 3, 4);
+    pci_register_slot(0x09, PCI_CARD_NORMAL,      2, 3, 4, 1);
+    pci_register_slot(0x0A, PCI_CARD_NORMAL,      3, 4, 1, 2);
+    pci_register_slot(0x0B, PCI_CARD_NORMAL,      4, 1, 2, 3);
+	pci_register_slot(0x0C, PCI_CARD_NORMAL,      1, 2, 3, 4);
+    pci_register_slot(0x01, PCI_CARD_AGPBRIDGE,   1, 2, 3, 4);
+    device_add(&i440lx_device);
+    device_add(&piix4_device);
+    device_add_params(&w83977_device, (void *) (W83977TF | W83977_AMI | W83977_NO_NVR));
+    device_add(&sst_flash_29ee020_device);
+    spd_register(SPD_TYPE_SDRAM, 0xF, 256);
+	device_add(&lm78_device);
+	device_add(&w83781d_device);
+    hwm_values.voltages[1]     = 1500; /* IN1 (unknown purpose, assumed Vtt) */
+    hwm_values.fans[1]         = 3500;    /* unused */
+    hwm_values.fans[3]         = 3300;    /* unused */
+    hwm_values.temperatures[0] -= 1;  /* unused */
+	hwm_values.temperatures[1] -= 2;  /* unused */
+    hwm_values.temperatures[2] -= 3; /* CPU offset */
+	hwm_values.temperatures[3] -= 4;  /* unused */
+	
+	if (gfxcard[0] == VID_INTERNAL)
+        device_add(machine_get_vid_device(machine));
+
+    return ret;
+}
+
+int
+machine_at_andover_init(const machine_t *model)
+{
+    int ret;
+
+    ret = bios_load_linear("roms/machines/andover/GW2KBOOT.ROM",
+                           0x00080000, 524288, 0);
+
+    if (bios_only || !ret)
+        return ret;
+
+    machine_at_common_init(model);
+
+    pci_init(PCI_CONFIG_TYPE_1);
+    pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 0, 0, 0, 0);
+    pci_register_slot(0x07, PCI_CARD_SOUTHBRIDGE, 0, 0, 0, 4);
+    pci_register_slot(0x10, PCI_CARD_SOUND,       2, 0, 0, 0);
+	pci_register_slot(0x11, PCI_CARD_NORMAL,      1, 2, 3, 4);
+	pci_register_slot(0x12, PCI_CARD_NORMAL,      2, 3, 4, 1);
+	pci_register_slot(0x13, PCI_CARD_NORMAL,      3, 4, 1, 2);
+	pci_register_slot(0x14, PCI_CARD_NORMAL,      4, 1, 2, 3);
+    pci_register_slot(0x01, PCI_CARD_AGPBRIDGE,   1, 0, 0, 0);
+    device_add(&i440lx_device);
+    device_add(&piix4e_device);
+    device_add_params(&fdc37c67x_device, (void *) (FDC37XXX2));
+    device_add(&sst_flash_49lf004_device);
+    spd_register(SPD_TYPE_SDRAM, 0xF, 256);
+	
+	if (sound_card_current[0] == SOUND_INTERNAL)
+        machine_snd = device_add(machine_get_snd_device(machine));
+
+    return ret;
+}
+
+int
+machine_at_deskpro4000lx_init(const machine_t *model)
+{
+    int ret;
+
+    ret = bios_load_linear("roms/machines/deskpro4000lx/rompaq.bin",
+                           0x000c0000, 262144, 0);
+
+    if (bios_only || !ret)
+        return ret;
+
+    machine_at_common_init(model);
+
+    pci_init(PCI_CONFIG_TYPE_1);
+    pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 0, 0, 0, 0);
+    pci_register_slot(0x01, PCI_CARD_AGPBRIDGE,   3, 4, 0, 0);
+	pci_register_slot(0x0C, PCI_CARD_NORMAL,      2, 3, 4, 1);
+    pci_register_slot(0x0D, PCI_CARD_NORMAL,      4, 1, 2, 3);
+    pci_register_slot(0x0E, PCI_CARD_NORMAL,      3, 4, 1, 2);
+    pci_register_slot(0x0F, PCI_CARD_NORMAL,      2, 0, 0, 0);
+	pci_register_slot(0x10, PCI_CARD_NETWORK,     1, 0, 0, 0);
+	pci_register_slot(0x12, PCI_CARD_NORMAL,      1, 2, 3, 4);
+	pci_register_slot(0x14, PCI_CARD_SOUTHBRIDGE, 0, 0, 0, 4);
+
+    device_add(&i440lx_device);
+    device_add(&piix4_device);
+    device_add_params(&pc87307_device, (void *) (PCX730X_15C | PCX730X_AMI | PCX7307_PC87307 | PCX7307_RTC | PCX730X_NO_SOC));
+    device_add(&amd_flash_am29f002t_device);
+    device_add(&compaq_security_device);
+    spd_register(SPD_TYPE_SDRAM, 0x7, 128);
+	
+	if (sound_card_current[0] == SOUND_INTERNAL)
+        machine_snd = device_add(machine_get_snd_device(machine));
+	
+	if ((net_cards_conf[0].device_num == NET_INTERNAL) && machine_get_net_device(machine))
+        device_add(machine_get_net_device(machine));
+
+    return ret;
+}
+
+int
+machine_at_pres4834_init(const machine_t *model)
+{
+    int ret;
+
+    ret = bios_load_linear("roms/machines/pres4834/WARR6X10.BIN",
+                           0x000c0000, 262144, 0);
+
+    if (bios_only || !ret)
+        return ret;
+
+    machine_at_common_init(model);
+
+    pci_init(PCI_CONFIG_TYPE_1);
+    pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 0, 0, 0, 0); /* Onboard */
+	pci_register_slot(0x01, PCI_CARD_AGPBRIDGE,   0, 0, 0, 0); /* Onboard */
+	pci_register_slot(0x01, PCI_CARD_VIDEO,       1, 0, 0, 0); /* Onboard */
+	pci_register_slot(0x14, PCI_CARD_SOUTHBRIDGE, 1, 0, 0, 4); /* Onboard */
+	pci_register_slot(0x03, PCI_CARD_NORMAL,      1, 2, 3, 4); /* Slot 01 */
+	pci_register_slot(0x04, PCI_CARD_NORMAL,      3, 4, 1, 2); /* Slot 02 */
+	pci_register_slot(0x05, PCI_CARD_NORMAL,      4, 1, 2, 3); /* Slot 03 */
+    device_add(&i440lx_device);
+    device_add(&piix4_device);
+    device_add_params(&fdc37c67x_fix_device, (void *) (FDC37XXX2 | FDC37XXXX_370));
+    device_add(&intel_flash_bxt_device);
+    spd_register(SPD_TYPE_SDRAM, 0x7, 128);
+	
+	video_reset(gfxcard[0]);
+	
+	if (gfxcard[0] == VID_INTERNAL)
+        device_add(machine_get_vid_device(machine));
+	
+
+    return ret;
+}
+
+/*
+   DEC PC 3500 "Micro controller" am SMBus (7-Bit-Adresse 0x20).
+   Das BIOS schreibt/liest dort Register (Selbsttest mit 0x30, danach
+   Grenzwerte 0x08..0x21). Hier reicht ein einfacher Registerspeicher:
+   Was das BIOS schreibt, liefert er beim Lesen zurueck.
+*/
+static uint8_t dec3500_mc_regs[256];
+static uint8_t dec3500_mc_ptr;
+static uint8_t dec3500_mc_state;
+
+static uint8_t
+dec3500_mc_start(void *bus, uint8_t addr, uint8_t read, void *priv)
+{
+    (void) bus;
+    (void) addr;
+    (void) read;
+    (void) priv;
+    dec3500_mc_state = 0;
+    return 1;
+}
+
+static uint8_t
+dec3500_mc_read(void *bus, uint8_t addr, void *priv)
+{
+    (void) bus;
+    (void) addr;
+    (void) priv;
+    return dec3500_mc_regs[dec3500_mc_ptr];
+}
+
+static uint8_t
+dec3500_mc_write(void *bus, uint8_t addr, uint8_t data, void *priv)
+{
+    (void) bus;
+    (void) addr;
+    (void) priv;
+    if (dec3500_mc_state == 0) {
+        dec3500_mc_ptr   = data;
+        dec3500_mc_state = 1;
+    } else
+        dec3500_mc_regs[dec3500_mc_ptr] = data;
+    return 1;
+}
+
+int
+machine_at_pc3500_init(const machine_t *model)
+{
+    int ret;
+
+    /* Die 256-KB-Datei ist gegenueber der Adresskarte halbiert vertauscht:
+       die ersten 128 KB (normales BIOS, Reset-Vektor bei 1FFF0h) gehoeren
+       nach E0000h bzw. FFFE0000h, die zweiten 128 KB darunter. */
+    ret = bios_load_linear("roms/machines/pc3500/BIOS.ROM",
+                           0x000c0000, 262144, 0);
+    if (ret) {
+        bios_load_aux_linear("roms/machines/pc3500/BIOS.ROM",
+                             0x000e0000, 131072, 0);
+        bios_load_aux_linear("roms/machines/pc3500/BIOS.ROM",
+                             0x000c0000, 131072, 131072);
+    }
+
+    if (bios_only || !ret)
+        return ret;
+
+    machine_at_common_init(model);
+
+    pci_init(PCI_CONFIG_TYPE_1);
+    pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 0, 0, 0, 0);
+	pci_register_slot(0x01, PCI_CARD_AGPBRIDGE,   0, 0, 0, 0);
+    pci_register_slot(0x07, PCI_CARD_SOUTHBRIDGE, 4, 4, 4, 4); /* PIIX4 */
+    pci_register_slot(0x0B, PCI_CARD_VIDEO,       1, 2, 3, 4);
+    pci_register_slot(0x11, PCI_CARD_NORMAL,      1, 2, 3, 4);
+    pci_register_slot(0x12, PCI_CARD_NORMAL,      2, 3, 4, 1);
+
+    if (gfxcard[0] == VID_INTERNAL)
+        device_add(machine_get_vid_device(machine));
+
+    device_add(&i440lx_device);
+    device_add(&piix4_device);
+	memset(dec3500_mc_regs, 0x00, sizeof(dec3500_mc_regs));
+    i2c_sethandler(i2c_smbus, 0x20, 1, dec3500_mc_start, dec3500_mc_read, dec3500_mc_write, NULL, NULL);
+    device_add_params(&fdc37c93x_device, (void *) (FDC37XXX5 | FDC37C93X_APM));
+    device_add(&intel_flash_venturisfx2_device);
+
+    return ret;
+}
+
+int
 machine_at_optiplexgxa_init(const machine_t *model)
 {
     int ret;
@@ -750,6 +1129,86 @@ machine_at_optiplexgxa_init(const machine_t *model)
     /* The on-board video; its BIOS is in the system BIOS. */
     if ((gfxcard[0] == VID_INTERNAL) && machine_get_vid_device(machine))
         device_add(machine_get_vid_device(machine));
+
+    return ret;
+}
+
+int
+machine_at_vl601sni_init(const machine_t *model)
+{
+    int ret;
+
+    ret = bios_load_linear("roms/machines/vl601sni/627ic14.rom",
+                           0x000e0000, 131072, 0);
+
+    if (bios_only || !ret)
+        return ret;
+
+    machine_at_common_init(model);
+
+    pci_init(PCI_CONFIG_TYPE_1);
+    pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 0, 0, 0, 0);
+    pci_register_slot(0x07, PCI_CARD_SOUTHBRIDGE, 1, 2, 3, 4);
+    pci_register_slot(0x08, PCI_CARD_NORMAL,      1, 2, 3, 4);
+	pci_register_slot(0x09, PCI_CARD_NORMAL,      2, 3, 4, 1);
+	pci_register_slot(0x0A, PCI_CARD_NORMAL,      3, 4, 1, 2);
+	pci_register_slot(0x0B, PCI_CARD_NORMAL,      4, 1, 2, 3);
+	pci_register_slot(0x0C, PCI_CARD_NORMAL,      1, 2, 3, 4);
+    pci_register_slot(0x01, PCI_CARD_AGPBRIDGE,   1, 2, 3, 4);
+    device_add(&i440lx_device);
+    device_add(&piix4e_device);
+    device_add_params(&w83977_device, (void *) (W83977TF | W83977_AMI | W83977_NO_NVR));
+    device_add(&sst_flash_29ee010_device);
+    spd_register(SPD_TYPE_SDRAM, 0xF, 256);
+
+    return ret;
+}
+
+uint32_t
+machine_at_vectravl6s7_gpio_handler(uint8_t write, uint32_t val)
+{
+    (void) write;
+    (void) val;
+ 
+    /* Die GPIO-Pins des PC87317 sind Eingaenge der Platine. Das BIOS liest u.a.
+       Port E4h Bit 0 und erwartet 1 (sonst Ausschalt-/Warteschleife). Alle Pins = 1. */
+    return 0xffffffff;
+}
+
+
+int
+machine_at_vectravl6s7_init(const machine_t *model)
+{
+    int ret;
+
+    ret = bios_load_linear("roms/machines/vectravl6s7/HI0108US.FUL",
+                           0x000c0000, 262144, 0);
+
+    if (bios_only || !ret)
+        return ret;
+
+    machine_at_common_init(model);
+
+    pci_init(PCI_CONFIG_TYPE_1);
+    pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 0, 0, 0, 0);
+	pci_register_slot(0x01, PCI_CARD_AGPBRIDGE,   1, 2, 3, 4);
+    pci_register_slot(0x04, PCI_CARD_SOUTHBRIDGE, 0, 0, 0, 0);
+    pci_register_slot(0x06, PCI_CARD_NORMAL,      3, 4, 1, 2);
+    pci_register_slot(0x07, PCI_CARD_NORMAL,      1, 2, 3, 4);
+    pci_register_slot(0x0A, PCI_CARD_NORMAL,      2, 3, 4, 1);
+	pci_register_slot(0x0C, PCI_CARD_NORMAL,      4, 1, 2, 3);
+
+    device_add(&i440lx_device);
+    device_add(&piix4_device);
+    device_add_params(&pc87317_device, (void *) (PCX730X_PHOENIX_42 | PCX7317_PC87317));
+    device_add(&intel_flash_bxt_device);
+    device_add(&hp_vlboard_device);
+    spd_register(SPD_TYPE_SDRAM, 0x7, 256);
+	
+	acpi_t *acpi = (acpi_t *) device_get_priv(&acpi_intel_device);
+    if (acpi != NULL)
+        acpi->suspend_types[0] = SUS_RESTART;
+
 
     return ret;
 }
@@ -925,7 +1384,6 @@ machine_at_spitfire_init(const machine_t *model)
     pci_register_slot(0x10, PCI_CARD_NORMAL,      3, 4, 1, 2);
     pci_register_slot(0x07, PCI_CARD_SOUTHBRIDGE, 0, 0, 0, 0);
     pci_register_slot(0x01, PCI_CARD_AGPBRIDGE,   1, 2, 3, 4);
-
     device_add(&i440lx_device);
     device_add(&piix4e_device);
     device_add_params(&fdc37c93x_device, (void *) (FDC37XXX5 | FDC37C93X_NORMAL | FDC37C93X_NO_NVR));
@@ -1112,6 +1570,267 @@ machine_at_ms6117_init(const machine_t *model)
         device_add(&w83781d_device); /* fans: Chassis, Power, CPU; temperatures: System, CPU, unused */
         hwm_values.voltages[1] = 1500; /* VTT */
     }
+
+    return ret;
+}
+
+int
+machine_at_tigercat_init(const machine_t *model)
+
+{
+    int ret = 0;
+    const char* fn;
+
+    /* No ROMs available */
+    if (!device_available(model->device))
+        return ret;
+
+    device_context(model->device);
+    fn = device_get_bios_file(machine_get_device(machine), device_get_config_bios("bios_versions"), 0);
+    ret = bios_load_linear(fn, 0x000c0000, 262144, 0);
+    device_context_restore();
+	
+	machine_at_common_init(model);
+
+    pci_init(PCI_CONFIG_TYPE_1);
+    pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 0, 0, 0, 0); /* Onboard */
+	pci_register_slot(0x07, PCI_CARD_SOUTHBRIDGE, 1, 2, 3, 4); /* Onboard */
+	pci_register_slot(0x0F, PCI_CARD_NORMAL,      4, 1, 2, 3); /* Slot 04 */
+	pci_register_slot(0x10, PCI_CARD_NORMAL,      3, 4, 1, 2); /* Slot 03 */
+	pci_register_slot(0x11, PCI_CARD_NORMAL,      2, 3, 4, 1); /* Slot 02 */
+	pci_register_slot(0x12, PCI_CARD_NORMAL,      1, 2, 3, 4); /* Slot 01 */
+	pci_register_slot(0x01, PCI_CARD_AGPBRIDGE,   1, 2, 3, 4); /* Onboard */
+    device_add(&i440lx_device);
+    device_add(&piix4_device);
+    device_add_params(&fdc37c67x_device, (void *) (FDC37XXX2 | FDC37XXXX_370));
+    device_add(&intel_flash_bxt_device);
+	spd_register(SPD_TYPE_SDRAM, 0xF, 256);
+	device_add(&lm78_device);
+    hwm_values.voltages[1]     = 1500; /* IN1 (unknown purpose, assumed Vtt) */
+    hwm_values.fans[1]         = 3500;    /* unused */
+    hwm_values.fans[2]         = 3300;    /* unused */
+    hwm_values.temperatures[1] += 4; /* CPU offset */
+
+    return ret;
+}
+
+static const device_config_t tigercat_config[] = {
+    // clang-format off
+    {
+        .name = "bios_versions",
+        .description = "BIOS Versions",
+        .type = CONFIG_BIOS,
+        .default_string = "tigercat_oct97",
+        .default_int = 0,
+        .file_filter = "",
+        .spinner = { 0 }, /*W1*/
+        .bios = {
+            { .name = "Version 4.0 rel. 6.0 Rev. NS02 (10/29/1997)", .internal_name = "tigercat_oct97", .bios_type = BIOS_NORMAL,
+              .files_no = 1, .local = 0, .size = 262144, .files = { "roms/machines/tigercat/tigercat_oct97.rom", "" } },
+            { .name = "Version 4.0 rel 6.0 Rev. NS03 (01/23/1998)", .internal_name = "tigercat_jan98", .bios_type = BIOS_NORMAL,
+              .files_no = 1, .local = 0, .size = 262144, .files = { "roms/machines/tigercat/tigercat_jan98.rom", "" } },
+            
+        },
+    },
+    { .name = "", .description = "", .type = CONFIG_END }
+    // clang-format on
+};
+
+
+
+const device_t tigercat_device = {
+    .name          = "Micronics Tigercat",
+    .internal_name = "tigercat",
+    .flags         = 0,
+    .local         = 0,
+    .init          = NULL,
+    .close         = NULL,
+    .reset         = NULL,
+    .available 	   = NULL,
+    .speed_changed = NULL,
+    .force_redraw  = NULL,
+    .config        = tigercat_config
+};
+
+int
+machine_at_titanii_init(const machine_t *model)
+{
+    int ret = 0;
+    const char* fn;
+
+    /* No ROMs available */
+    if (!device_available(model->device))
+        return ret;
+
+    device_context(model->device);
+    fn = device_get_bios_file(machine_get_device(machine), device_get_config_bios("bios_versions"), 0);
+    ret = bios_load_linear(fn, 0x000c0000, 262144, 0);
+    device_context_restore();
+
+    machine_at_common_init(model);
+
+    pci_init(PCI_CONFIG_TYPE_1 | FLAG_NO_BRIDGES);
+    pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 0, 0, 0, 0);
+    pci_register_slot(0x03, PCI_CARD_NORMAL,      1, 2, 3, 4); /* Slot 01 */
+    pci_register_slot(0x05, PCI_CARD_NORMAL,      4, 1, 2, 3); /* Slot 02 */
+    pci_register_slot(0x14, PCI_CARD_SOUTHBRIDGE, 1, 2, 3, 4);
+    pci_register_slot(0x01, PCI_CARD_AGPBRIDGE,   1, 2, 3, 4);
+    device_add(&i440lx_device);
+    device_add(&piix4_device);
+    device_add_params(&fdc37c67x_device, (void *) (FDC37XXX2));
+    device_add(&amd_flash_29f020a_device);
+    spd_register(SPD_TYPE_SDRAM, 0x3, 256);
+	
+	if (gfxcard[0] == VID_INTERNAL)
+        device_add(machine_get_vid_device(machine));
+	
+	if (sound_card_current[0] == SOUND_INTERNAL)
+        machine_snd = device_add(machine_get_snd_device(machine));
+
+    return ret;
+}
+
+static const device_config_t titanii_config[] = {
+    // clang-format off
+    {
+        .name = "bios_versions",
+        .description = "BIOS Versions",
+        .type = CONFIG_BIOS,
+        .default_string = "titanii_dec97",
+        .default_int = 0,
+        .file_filter = "",
+        .spinner = { 0 }, /*W1*/
+        .bios = {
+            { .name = "B015Q00B (12/15/1997)", .internal_name = "titanii_dec97", .bios_type = BIOS_NORMAL,
+              .files_no = 1, .local = 0, .size = 262144, .files = { "roms/machines/titanii/compaq46xx.BIN", "" } },
+            { .name = "B015Q00E (03/24/1998)", .internal_name = "titanii_mar98", .bios_type = BIOS_NORMAL,
+              .files_no = 1, .local = 0, .size = 262144, .files = { "roms/machines/titanii/B015Q00E.ROM", "" } },
+            
+        },
+    },
+    { .name = "", .description = "", .type = CONFIG_END }
+    // clang-format on
+};
+
+
+
+const device_t titanii_device = {
+    .name          = "Compaq Presario 46xx",
+    .internal_name = "titanii",
+    .flags         = 0,
+    .local         = 0,
+    .init          = NULL,
+    .close         = NULL,
+    .reset         = NULL,
+    .available 	   = NULL,
+    .speed_changed = NULL,
+    .force_redraw  = NULL,
+    .config        = titanii_config
+};
+
+int
+machine_at_pres486x_init(const machine_t *model)
+{
+    int ret;
+
+    ret = bios_load_linear("roms/machines/pres486x/rompaq.bin",
+                           0x000c0000, 262144, 0);
+
+    if (bios_only || !ret)
+        return ret;
+
+    machine_at_common_init(model);
+
+    pci_init(PCI_CONFIG_TYPE_1);
+    pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 0, 0, 0, 0);
+    pci_register_slot(0x14, PCI_CARD_SOUTHBRIDGE, 1, 0, 0, 4);
+    pci_register_slot(0x03, PCI_CARD_NORMAL,      1, 2, 3, 4);
+	pci_register_slot(0x04, PCI_CARD_NORMAL,      3, 4, 1, 2);
+	pci_register_slot(0x05, PCI_CARD_NORMAL,      4, 1, 2, 3);
+    pci_register_slot(0x01, PCI_CARD_AGPBRIDGE,   1, 2, 3, 4);
+    device_add(&i440lx_device);
+    device_add(&piix4_device);
+    device_add_params(&fdc37c67x_fix_device, (void *) (FDC37XXX2 | FDC37XXXX_370));
+    device_add(&intel_flash_bxt_device);
+    spd_register(SPD_TYPE_SDRAM, 0x3, 128);
+	
+	video_reset(gfxcard[0]);
+	
+	if (fdc_current[0] == FDC_INTERNAL) {
+        fdd_set_turbo(&drives[0], 1);
+        fdd_set_turbo(&drives[1], 1);
+    }
+	
+	if (gfxcard[0] == VID_INTERNAL)
+        device_add(machine_get_vid_device(machine));
+	
+	if (sound_card_current[0] == SOUND_INTERNAL)
+        machine_snd = device_add(machine_get_snd_device(machine));
+
+
+    return ret;
+}
+
+int
+machine_at_ms6111_init(const machine_t *model)
+{
+    int ret;
+
+    ret = bios_load_linear("roms/machines/ms6111/A611MS11.ROM",
+                           0x000e0000, 131072, 0);
+
+    if (bios_only || !ret)
+        return ret;
+
+    machine_at_common_init(model);
+
+    pci_init(PCI_CONFIG_TYPE_1);
+    pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 0, 0, 0, 0);
+    pci_register_slot(0x07, PCI_CARD_SOUTHBRIDGE, 1, 2, 3, 4);
+    pci_register_slot(0x0E, PCI_CARD_NORMAL,      1, 2, 3, 4);
+	pci_register_slot(0x0F, PCI_CARD_NORMAL,      2, 3, 4, 1);
+	pci_register_slot(0x10, PCI_CARD_NORMAL,      3, 4, 1, 2);
+	pci_register_slot(0x12, PCI_CARD_NORMAL,      4, 1, 2, 3);
+    pci_register_slot(0x01, PCI_CARD_AGPBRIDGE,   1, 2, 3, 4);
+    device_add(&i440lx_device);
+    device_add(&piix4_device);
+    device_add_params(&w83977_device, (void *) (W83977TF | W83977_AMI | W83977_NO_NVR));
+    device_add(&winbond_flash_w29c010_device);
+    spd_register(SPD_TYPE_SDRAM, 0xF, 256);
+	device_add(&lm78_device);
+    hwm_values.voltages[1]     = 1500; /* IN1 (unknown purpose, assumed Vtt) */
+    hwm_values.fans[1]         = 3500;    /* unused */
+    hwm_values.fans[2]         = 3300;    /* unused */
+    hwm_values.temperatures[1] += 4; /* CPU offset */
+
+    return ret;
+}
+
+int
+machine_at_ergoprox364_init(const machine_t *model)
+{
+    int ret;
+
+    ret = bios_load_linear("roms/machines/ergoprox364/b62_g.ldb",
+                           0x000c0000, 262144, 0);
+
+    if (bios_only || !ret)
+        return ret;
+
+    machine_at_common_init(model);
+
+    pci_init(PCI_CONFIG_TYPE_1);
+    pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 0, 0, 0, 0);
+    pci_register_slot(0x10, PCI_CARD_NORMAL,      3, 4, 1, 2);
+	pci_register_slot(0x12, PCI_CARD_NORMAL,      2, 3, 4, 1);
+	pci_register_slot(0x14, PCI_CARD_NORMAL,      1, 2, 3, 4);
+    pci_register_slot(0x07, PCI_CARD_SOUTHBRIDGE, 0, 0, 0, 3);
+    pci_register_slot(0x01, PCI_CARD_AGPBRIDGE,   1, 2, 3, 4);
+    device_add(&i440lx_device);
+    device_add(&piix4_device);
+    device_add_params(&fdc37c67x_device, (void *) (FDC37XXX2));
+    device_add(&micron_flash_t_device);
+    spd_register(SPD_TYPE_SDRAM, 0x3, 256);
 
     return ret;
 }
@@ -1530,44 +2249,108 @@ const device_t optiplexe1_device = {
     .config        = optiplexe1_config
 };
 
-int
-machine_at_optiplexe1_init(const machine_t *model)
+/*
+ * Das IBM-Update-Abbild (IMAGENH, NHKT33A) enthaelt im Boot-Block (FC000h-FFFFFh) nur den
+ * Recovery-/Update-Startteil: Er sucht eine Diskette zum Flashen (wartet mit langen
+ * Verzoegerungen) und kommt ohne sie nie zum eigentlichen BIOS. Der normale Startteil fehlt in
+ * der Datei. Dieser Workaround arbeitet NUR im Speicherabbild beim Laden (die ROM-Datei
+ * bleibt unveraendert): Die Diskettensuche wird uebersprungen, das BIOS-Abbild wird aus
+ * dem Flash selbst in die Kopierpuffer gelegt und der Boot-Block in den F000-Schatten
+ * uebernommen - also genau das, was die Recovery-Routine nach dem Lesen der Diskette
+ * tut. Das ist rueckentwickelt, kein Original-Verhalten. (Gleiches Verfahren wie bei der
+ * 300GL Typ 6591; die Boot-Block-Adressen sind hier um 0x1FF verschoben.)
+ */
+static void
+pc300gl_ex_boot_workaround(void)
 {
-    int         ret = 0;
-    const char *fn;
+    uint8_t *b = &rom[0x3c000];
 
-    /* No ROMs available */
-    if (!device_available(model->device))
+    static const uint8_t o_entry[3] = { 0x55, 0x8b, 0xec };
+    static const uint8_t o_call[3]  = { 0xe8, 0xef, 0xe0 };
+    static const uint8_t o_jmp[5]   = { 0xea, 0x02, 0x26, 0x00, 0x08 };
+    static const uint8_t o_bda[6]   = { 0x26, 0xc6, 0x06, 0xb4, 0x04, 0x02 };
+
+    /* Kopiert den ganzen Flash (256 KB) in den Abbildpuffer und nach 50000h. */
+    static const uint8_t stub_a[54] = {
+        0xe8, 0xb5, 0xe1, 0x66, 0x2d, 0x00, 0x00, 0x10, 0x00, 0x66, 0x89, 0xc7,
+        0xfc, 0x66, 0xbe, 0x00, 0x00, 0xfc, 0xff, 0x66, 0xb9, 0x00, 0x00, 0x01,
+        0x00, 0xf3, 0x66, 0x67, 0xa5, 0x66, 0xbe, 0x00, 0x00, 0xfc, 0xff, 0x66,
+        0xbf, 0x00, 0x00, 0x05, 0x00, 0x66, 0xb9, 0x00, 0x00, 0x01, 0x00, 0xf3,
+        0x66, 0x67, 0xa5, 0xe9, 0x82, 0xe1,
+    };
+    /* Boot-Block nach F000:C000 kopieren, dann in die RAM-Kopie springen. */
+    static const uint8_t stub_c[28] = {
+        0xfc, 0x66, 0xbe, 0x00, 0xc0, 0xff, 0xff, 0x66, 0xbf, 0x00, 0xc0, 0x0f,
+        0x00, 0x66, 0xb9, 0xfc, 0x0f, 0x00, 0x00, 0xf3, 0x66, 0x67, 0xa5, 0xea,
+        0x02, 0x26, 0x00, 0x08,
+    };
+
+    uint32_t sum = 0;
+
+    /* Nur auf die erwartete BIOS-Version (NHKT33A) anwenden. */
+    if (memcmp(&b[0x24ef], o_entry, 3) || memcmp(&b[0x25c6], o_call, 3) || memcmp(&b[0x25fd], o_jmp, 5) || memcmp(&b[0x2618], o_bda, 6))
+        return;
+
+    /* Recovery-Funktion (POST 2E, lange Wartezeiten): Diskettensuche ueberspringen. */
+    b[0x24ef] = 0xe9;
+    b[0x24f0] = 0xad;
+    b[0x24f1] = 0x00;
+    /* Kopierteil: vorher Abbildpuffer aus dem Flash fuellen. */
+    b[0x25c6] = 0xe8;
+    b[0x25c7] = 0x37;
+    b[0x25c8] = 0xff;
+    /* Vor dem Sprung in die RAM-Kopie den Boot-Block nach F000:C000 uebernehmen. */
+    b[0x25fd] = 0xe9;
+    b[0x25fe] = 0x40;
+    b[0x25ff] = 0xff;
+    b[0x2600] = 0x90;
+    b[0x2601] = 0x90;
+    /* "Normaler Start" (BDA 0040:00B4 = 0) statt "Recovery-Start" (= 2) melden. */
+    b[0x261d] = 0x00;
+
+    memcpy(&b[0x2500], stub_a, sizeof(stub_a));
+    memcpy(&b[0x2540], stub_c, sizeof(stub_c));
+
+    /* Pruefsumme des Boot-Blocks (Summe aller 16 KB = 0) wieder herstellen. */
+    b[0x2560] = 0x00;
+    for (uint32_t i = 0; i < 0x4000; i++)
+        sum += b[i];
+    b[0x2560] = (uint8_t) (0x100 - (sum & 0xff));
+}
+
+int
+machine_at_pc300gl_ex_init(const machine_t *model)
+{
+    int ret;
+
+    ret = bios_load_linear("roms/machines/pc300gl_ex/IMAGENH.USF",
+                           0x000c0000, 262144, 0);
+
+    if (bios_only || !ret)
         return ret;
+	
+	cpu_car_enable();
 
-    device_context(model->device);
-    fn  = device_get_bios_file(machine_get_device(machine), device_get_config_bios("bios"), 0);
-    ret = bios_load_linear(fn, 0x000c0000, 262144, 0);
-    device_context_restore();
+    pc300gl_ex_boot_workaround();
 
     machine_at_common_init(model);
 
     pci_init(PCI_CONFIG_TYPE_1);
-    pci_register_slot(0x07, PCI_CARD_SOUTHBRIDGE, 0, 0, 0, 4);
-    pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 1, 2, 3, 4);
-    pci_register_slot(0x01, PCI_CARD_AGPBRIDGE,   1, 2, 3, 4);
-    pci_register_slot(0x11, PCI_CARD_NETWORK,     4, 0, 0, 0); /* 3C905B */
-    pci_register_slot(0x0E, PCI_CARD_NORMAL,      3, 4, 2, 1);
-    pci_register_slot(0x0D, PCI_CARD_NORMAL,      2, 1, 3, 4);
-    pci_register_slot(0x0F, PCI_CARD_BRIDGE,      0, 0, 0, 0);
-
-    if (sound_card_current[0] == SOUND_INTERNAL)
-        device_add(machine_get_snd_device(machine));
-
-    if ((net_cards_conf[0].device_num == NET_INTERNAL) && machine_get_net_device(machine))
-        device_add(machine_get_net_device(machine));
+    /* Steckplaetze nach dem Handbuch (PCI Configuration Space Map): 440BX = 0, AGP-Bruecke = 1,
+       PIIX4 (82371AB) = 2, Audio ESS1938 = 3. Die drei PCI-Steckplaetze sind geraten (4-6). */
+    pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 0, 0, 0, 0);
+    pci_register_slot(0x01, PCI_CARD_AGPBRIDGE,   0, 0, 0, 0);
+    pci_register_slot(0x02, PCI_CARD_SOUTHBRIDGE, 0, 0, 0, 0);
+    pci_register_slot(0x03, PCI_CARD_NORMAL,      2, 3, 4, 1);
+    pci_register_slot(0x04, PCI_CARD_NORMAL,      1, 2, 3, 4);
+    pci_register_slot(0x05, PCI_CARD_NORMAL,      2, 3, 4, 1);
+    pci_register_slot(0x06, PCI_CARD_NORMAL,      3, 4, 1, 2);
 
     device_add(&i440ex_device);
-    device_add(&piix4e_device);
-    machine_at_optiplex_21152_init();
-    device_add_params(&pc87309_device, (void *) (PCX730X_PHOENIX_42 | PC87309_PC87309));
-    device_add(&intel_flash_bxt_device);
-    spd_register(SPD_TYPE_SDRAM, 0x7, 256);
+    device_add(&piix4_device);
+    device_add_params(&fdc37c67x_device, (void *) (FDC37XXX3 | FDC37XXXX_370));
+    device_add(&amd_flash_29f020a_device);
+    spd_register(SPD_TYPE_SDRAM, 0x1, 256);
 
     if ((gfxcard[0] == VID_INTERNAL) && machine_get_vid_device(machine))
         device_add(machine_get_vid_device(machine));
@@ -1576,11 +2359,11 @@ machine_at_optiplexe1_init(const machine_t *model)
 }
 
 int
-machine_at_brio83xx_init(const machine_t *model)
+machine_at_legendv_init(const machine_t *model)
 {
     int ret;
 
-    ret = bios_load_linear("roms/machines/brio83xx/QHL0700.rom",
+    ret = bios_load_linear("roms/machines/legendv/L5_V18SL.BIN",
                            0x000c0000, 262144, 0);
 
     if (bios_only || !ret)
@@ -1589,253 +2372,440 @@ machine_at_brio83xx_init(const machine_t *model)
     machine_at_common_init(model);
 
     pci_init(PCI_CONFIG_TYPE_1);
-    // Actual settings!
-    pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 1, 2, 3, 4); /* Onboard */
-    pci_register_slot(0x01, PCI_CARD_AGPBRIDGE,   1, 2, 3, 4); /* Onboard */
+    pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 1, 2, 3, 4);
     pci_register_slot(0x07, PCI_CARD_SOUTHBRIDGE, 1, 2, 3, 4); /* Onboard */
-    pci_register_slot(0x0F, PCI_CARD_NORMAL,      1, 2, 3, 4); /* Slot 01 */
-    pci_register_slot(0x10, PCI_CARD_NORMAL,      2, 3, 4, 1); /* Slot 02 */
-    pci_register_slot(0x12, PCI_CARD_NORMAL,      3, 4, 1, 2); /* Slot 03 */
-    pci_register_slot(0x14, PCI_CARD_VIDEO,       1, 2, 3, 4); /* Onboard */
-
-    if (gfxcard[0] == VID_INTERNAL)
-        device_add(machine_get_vid_device(machine));
-
-    device_add(&i440ex_device);
+    pci_register_slot(0x09, PCI_CARD_NORMAL,      1, 2, 3, 4); /* Slot 01 */
+    pci_register_slot(0x0A, PCI_CARD_NORMAL,      2, 3, 4, 1); /* Slot 02 */
+    pci_register_slot(0x0B, PCI_CARD_NORMAL,      3, 4, 1, 2); /* Onboard */
+    pci_register_slot(0x0C, PCI_CARD_NORMAL,      4, 1, 2, 3); /* Slot 03 */
+    pci_register_slot(0x01, PCI_CARD_AGPBRIDGE,   1, 2, 3, 4); /* Onboard */
+    device_add(&i440lx_device);
     device_add(&piix4_device);
-
-    device_add_params(&fdc37c67x_device, (void *) (FDC37XXX5));
-
-    /* Chip not quite confirmed, but this does operate fine. */
-    device_add(&sst_flash_29ee020_device);
-
-    spd_register(SPD_TYPE_SDRAM, 0x3, 256);
+    device_add_params(&pc87309_device, (void *) (PCX730X_PHOENIX_42 | PC87309_PC87309));
+    device_add(&winbond_flash_w29c020_device);
+    spd_register(SPD_TYPE_SDRAM, 0xF, 256);
+    device_add(&lm78_device);     /* fans: CPU, unused, unused; temperatures: unused, CPU, unused */
+    hwm_values.temperatures[0] = 0;    /* unused */
+    hwm_values.voltages[1]     = 1500; /* CPUVTT */
 
     return ret;
 }
 
-static const device_config_t vectravecs7_config[] = {
-    // clang-format off
-    {
-        .name           = "bios",
-        .description    = "BIOS Version",
-        .type           = CONFIG_BIOS,
-        .default_string = "vectravecs7",
-        .default_int    = 0,
-        .file_filter    = NULL,
-        .spinner        = { 0 },
-        .selection      = { { 0 } },
-        .bios           = {
-            {
-                .name          = "AMIBIOS 6 (071595) - Revision HS.01.05",
-                .internal_name = "vectravecs7_0105",
-                .bios_type     = BIOS_NORMAL,
-                .files_no      = 1,
-                .local         = 0,
-                .size          = 262144,
-                .files         = { "roms/machines/vectravecs7/HS0105.ROM", "" }
-            },
-            {
-                .name          = "AMIBIOS 6 (071595) - Revision HS.01.06",
-                .internal_name = "vectravecs7",
-                .bios_type     = BIOS_NORMAL,
-                .files_no      = 1,
-                .local         = 0,
-                .size          = 262144,
-                .files         = { "roms/machines/vectravecs7/HS0106.ROM", "" }
-            },
-            { .files_no = 0 }
-        }
-    },
-    { .name = "", .description = "", .type = CONFIG_END }
-    // clang-format on
-};
-
-const device_t vectravecs7_device = {
-    .name          = "HP Vectra VE C/xxx Series 7",
-    .internal_name = "vectravecs7",
-    .flags         = 0,
-    .local         = 0,
-    .init          = NULL,
-    .close         = NULL,
-    .reset         = NULL,
-    .available     = NULL,
-    .speed_changed = NULL,
-    .force_redraw  = NULL,
-    .config        = vectravecs7_config
-};
-
 int
-machine_at_vectravecs7_init(const machine_t *model)
+machine_at_lightninglx_init(const machine_t *model)
 {
-    int         ret = 0;
-    const char *fn;
+    int ret;
 
-    /* No ROMs available */
-    if (!device_available(model->device))
+    ret = bios_load_linear("roms/machines/lightninglx/161526sw.BIN",
+                           0x000c0000, 262144, 0);
+
+    if (bios_only || !ret)
         return ret;
-
-    device_context(model->device);
-    fn  = device_get_bios_file(machine_get_device(machine), device_get_config_bios("bios"), 0);
-    ret = bios_load_linear(fn, 0x000c0000, 262144, 0);
-    device_context_restore();
 
     machine_at_common_init(model);
 
     pci_init(PCI_CONFIG_TYPE_1);
     pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 1, 2, 3, 4);
-    pci_register_slot(0x07, PCI_CARD_SOUTHBRIDGE, 1, 2, 3, 4);
-    pci_register_slot(0x09, PCI_CARD_NORMAL,      2, 3, 4, 1);
-    pci_register_slot(0x0A, PCI_CARD_NORMAL,      3, 4, 1, 2);
-    pci_register_slot(0x0B, PCI_CARD_NORMAL,      4, 1, 2, 3);
-    pci_register_slot(0x01, PCI_CARD_AGPBRIDGE,   1, 2, 3, 4);
-
-    device_add(&i440ex_device);
-    device_add(&piix4e_device);
-    device_add_params(&pc87309_device, (void *) (PCX730X_PHOENIX_42 | PC87309_PC87309));
+    pci_register_slot(0x07, PCI_CARD_SOUTHBRIDGE, 1, 2, 3, 4); /* Onboard */
+    pci_register_slot(0x06, PCI_CARD_NORMAL,      4, 0, 0, 0); /* Video? */
+    pci_register_slot(0x0D, PCI_CARD_NORMAL,      1, 2, 3, 4); /* Slot 01 */
+    pci_register_slot(0x0E, PCI_CARD_NORMAL,      2, 3, 4, 1); /* Slot 02 */
+    pci_register_slot(0x0F, PCI_CARD_NORMAL,      3, 4, 1, 2); /* Slot 03 */
+	pci_register_slot(0x10, PCI_CARD_NORMAL,      4, 1, 2, 3); /* Slot 04 */
+    pci_register_slot(0x01, PCI_CARD_AGPBRIDGE,   1, 2, 3, 4); /* Onboard */
+    device_add(&i440lx_device);
+    device_add(&piix4_device);
+    device_add_params(&pc87307_device, (void *) (PCX730X_PHOENIX_42 | PCX730X_15C | PCX7307_PC87307));
     device_add(&intel_flash_bxt_device);
-    spd_register(SPD_TYPE_SDRAM, 0x3, 256);
+    spd_register(SPD_TYPE_SDRAM, 0xF, 256);
+    device_add(&lm78_device);     /* fans: CPU, unused, unused; temperatures: unused, CPU, unused */
+    hwm_values.temperatures[0] = 0;    /* unused */
+    hwm_values.voltages[1]     = 1500; /* CPUVTT */
 
     return ret;
 }
 
-static const device_config_t como_config[] = {
-    // clang-format off
-    {
-        .name           = "bios",
-        .description    = "BIOS Version",
-        .type           = CONFIG_BIOS,
-        .default_string = "como",
-        .default_int    = 0,
-        .file_filter    = NULL,
-        .spinner        = { 0 },
-        .selection      = { { 0 } },
-        .bios           = {
-            {
-                .name          = "AMIBIOS 6 (071595) - Revision 1.08 (Olivetti OEM)",
-                .internal_name = "como_olivetti",
-                .bios_type     = BIOS_NORMAL,
-                .files_no      = 1,
-                .local         = 0,
-                .size          = 262144,
-                .files         = { "roms/machines/como/COMO_Olivetti_OEM.ROM", "" }
-            },
-            {
-                .name          = "AMIBIOS 6 (071595) - Revision 1.12 (eMachines OEM)",
-                .internal_name = "como",
-                .bios_type     = BIOS_NORMAL,
-                .files_no      = 1,
-                .local         = 0,
-                .size          = 262144,
-                .files         = { "roms/machines/como/COMO.ROM", "" }
-            },
-            { .files_no = 0 }
-        }
-    },
-    {
-        .name           = "enable_hwm",
-        .description    = "Hardware Monitor",
-        .type           = CONFIG_BINARY,
-        .default_string = NULL,
-        .default_int    = 1,
-        .file_filter    = NULL,
-        .spinner        = { 0 },
-        .selection      = { { 0 } },
-        .bios           = { { 0 } }
-    },
-    { .name = "", .description = "", .type = CONFIG_END }
-    // clang-format on
-};
-
-const device_t como_device = {
-    .name          = "TriGem Como",
-    .internal_name = "como",
-    .flags         = 0,
-    .local         = 0,
-    .init          = NULL,
-    .close         = NULL,
-    .reset         = NULL,
-    .available     = NULL,
-    .speed_changed = NULL,
-    .force_redraw  = NULL,
-    .config        = como_config
-};
-
 int
-machine_at_como_init(const machine_t *model)
+machine_at_kl97a_init(const machine_t *model)
 {
-    int         ret = 0;
-    uint8_t     enable_hwm;
-    const char *fn;
+    int ret;
 
-    /* No ROMs available */
-    if (!device_available(model->device))
+    ret = bios_load_linear("roms/machines/kl97a/bios.rom",
+                           0x000c0000, 262144, 0);
+
+    if (bios_only || !ret)
         return ret;
 
-    device_context(model->device);
-    fn  = device_get_bios_file(machine_get_device(machine), device_get_config_bios("bios"), 0);
-    ret = bios_load_linear(fn, 0x000c0000, 262144, 0);
-    enable_hwm = machine_get_config_int("enable_hwm");
-    device_context_restore();
+    machine_at_common_init(model);
+
+    pci_init(PCI_CONFIG_TYPE_1);
+    pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 0, 0, 0, 0); /* Onboard */
+	pci_register_slot(0x07, PCI_CARD_SOUTHBRIDGE, 1, 2, 3, 4); /* Onboard */
+	pci_register_slot(0x09, PCI_CARD_NORMAL,      4, 1, 2, 3); /* Slot 04 */
+	pci_register_slot(0x0A, PCI_CARD_NORMAL,      3, 4, 1, 2); /* Slot 03 */
+	pci_register_slot(0x0B, PCI_CARD_NORMAL,      2, 3, 4, 1); /* Slot 02 */
+	pci_register_slot(0x0C, PCI_CARD_NORMAL,      1, 2, 3, 4); /* Slot 01 */
+	pci_register_slot(0x0E, PCI_CARD_VIDEO,       1, 0, 0, 0); /* Onboard */
+	pci_register_slot(0x01, PCI_CARD_AGPBRIDGE,   1, 2, 3, 4); /* Onboard */
+    device_add(&i440lx_device);
+    device_add(&piix4_device);
+    device_add_params(&pc87309_device, (void *) (PCX730X_PHOENIX_42 | PC87309_PC87309));
+    device_add(&winbond_flash_w29c020_device);
+	
+	if (gfxcard[0] == VID_INTERNAL)
+        device_add(machine_get_vid_device(machine));
+	
+    spd_register(SPD_TYPE_SDRAM, 0xF, 256);
+    device_add(&as99127f_device);
+    device_add(ics9xxx_get(ICS9250_08));
+	hwm_values.temperatures[0] = 0;  /* unused */
+    hwm_values.temperatures[1] += 4; /* CPU offset */
+    hwm_values.temperatures[2] = 0;  /* unused */
+    hwm_values.fans[1]         = 0;  /* unused */
+    hwm_values.fans[2]         = 0;  /* unused */
+
+    return ret;
+}
+
+int
+machine_at_p2l98xv_init(const machine_t *model)
+{
+    int ret;
+
+    ret = bios_load_linear("roms/machines/p2l98xv/bios.rom",
+                           0x000c0000, 262144, 0);
+
+    if (bios_only || !ret)
+        return ret;
+
+    machine_at_common_init(model);
+
+    pci_init(PCI_CONFIG_TYPE_1);
+    pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 1, 2, 3, 4); /* Onboard */
+	pci_register_slot(0x01, PCI_CARD_AGPBRIDGE,   1, 2, 3, 4); /* Onboard */
+	pci_register_slot(0x07, PCI_CARD_SOUTHBRIDGE, 1, 2, 3, 4); /* Onboard */
+	pci_register_slot(0x09, PCI_CARD_NORMAL,      4, 1, 2, 3); /* Slot 04 */
+	pci_register_slot(0x0A, PCI_CARD_NORMAL,      3, 4, 1, 2); /* Slot 03 */
+	pci_register_slot(0x0B, PCI_CARD_NORMAL,      2, 3, 4, 1); /* Slot 02 */
+	pci_register_slot(0x0C, PCI_CARD_NORMAL,      1, 2, 3, 4); /* Slot 01 */
+	pci_register_slot(0x0E, PCI_CARD_VIDEO,       1, 0, 0, 0); /* Onboard */
+    device_add(&i440lx_device);
+    device_add(&piix4_device);
+    device_add_params(&pc87309_device, (void *) (PCX730X_PHOENIX_42 | PC87309_PC87309));
+    device_add(&winbond_flash_w29c020_device);
+	
+	if (gfxcard[0] == VID_INTERNAL)
+        device_add(machine_get_vid_device(machine));
+	
+    spd_register(SPD_TYPE_SDRAM, 0xF, 256);
+    device_add(&as99127f_device);
+    device_add(ics9xxx_get(ICS9250_08));
+	hwm_values.temperatures[0] = 0;  /* unused */
+    hwm_values.temperatures[1] += 4; /* CPU offset */
+    hwm_values.temperatures[2] = 0;  /* unused */
+    hwm_values.fans[1]         = 0;  /* unused */
+    hwm_values.fans[2]         = 0;  /* unused */
+
+    return ret;
+}
+
+int
+machine_at_kl6011_init(const machine_t *model)
+{
+    int ret;
+
+    ret = bios_load_linear("roms/machines/kl6011/627ib13.rom",
+                           0x000e0000, 131072, 0);
+
+    if (bios_only || !ret)
+        return ret;
+
+    machine_at_common_init(model);
+
+    pci_init(PCI_CONFIG_TYPE_1);
+    pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 0, 0, 0, 0); /* Onboard */
+	pci_register_slot(0x01, PCI_CARD_AGPBRIDGE,   1, 2, 3, 4); /* Onboard */
+	pci_register_slot(0x07, PCI_CARD_SOUTHBRIDGE, 1, 2, 3, 4); /* Onboard */
+	pci_register_slot(0x08, PCI_CARD_NORMAL,      1, 2, 3, 4); /* Slot 01 */
+	pci_register_slot(0x09, PCI_CARD_NORMAL, 	  2, 3, 4, 1); /* Slot 02 */
+	pci_register_slot(0x0A, PCI_CARD_NORMAL, 	  3, 4, 1, 2); /* Slot 03 */
+	pci_register_slot(0x0B, PCI_CARD_NORMAL, 	  4, 1, 2, 3); /* Slot 04 */
+	pci_register_slot(0x0C, PCI_CARD_NORMAL, 	  1, 2, 3, 4); /* Slot 05 */
+    device_add(&i440lx_device);
+    device_add(&piix4_device);
+    device_add_params(&w83977_device, (void *) (W83977TF | W83977_AMI | W83977_NO_NVR));
+    device_add(&sst_flash_39sf020_device);
+    spd_register(SPD_TYPE_SDRAM, 0x03, 256);
+    device_add(&w83781d_device);       /* fans: CPU, CHS, PS; temperatures: unused, CPU, System */
+    hwm_values.temperatures[0] = 0;    /* unused */
+    hwm_values.voltages[1]     = 1500; /* CPUVTT */
+
+    return ret;
+}
+
+int
+machine_at_brio8xxx440lx_init(const machine_t *model)
+{
+    int ret;
+
+    ret = bios_load_linear("roms/machines/brio8xxx440lx/QHL0700.rom",
+                           0x000c0000, 262144, 0);
+
+    if (bios_only || !ret)
+        return ret;
+
+    machine_at_common_init(model);
+
+    pci_init(PCI_CONFIG_TYPE_1);
+    pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 0, 0, 0, 0); /* Onboard */
+	pci_register_slot(0x01, PCI_CARD_AGPBRIDGE,   1, 2, 3, 4); /* Onboard */
+	pci_register_slot(0x07, PCI_CARD_SOUTHBRIDGE, 1, 2, 3, 4); /* Onboard */
+	pci_register_slot(0x0F, PCI_CARD_NORMAL,      1, 2, 3, 4); /* Slot 01 */
+	pci_register_slot(0x10, PCI_CARD_NORMAL, 	  2, 3, 4, 1); /* Slot 02 */
+	pci_register_slot(0x12, PCI_CARD_NORMAL, 	  3, 4, 1, 2); /* Slot 03 */
+	pci_register_slot(0x14, PCI_CARD_VIDEO, 	  1, 2, 3, 4); /* Onboard */
+    device_add(&i440lx_device);
+    device_add(&piix4_device);
+    device_add_params(&fdc37c67x_device, (void *) (FDC37XXX2));
+    device_add(&winbond_flash_w29c020_device);
+    spd_register(SPD_TYPE_SDRAM, 0x03, 256);
+    device_add(&w83781d_device);       /* fans: CPU, CHS, PS; temperatures: unused, CPU, System */
+    hwm_values.temperatures[0] = 0;    /* unused */
+    hwm_values.voltages[1]     = 1500; /* CPUVTT */
+	
+	if (gfxcard[0] == VID_INTERNAL)
+        device_add(machine_get_vid_device(machine));
+
+    return ret;
+}
+
+int
+machine_at_sea440lx_init(const machine_t *model)
+{
+    int ret;
+
+    ret = bios_load_linear("roms/machines/sea440lx/SEALX28D.ROM",
+                           0x000e0000, 131072, 0);
+
+    if (bios_only || !ret)
+        return ret;
 
     machine_at_common_init(model);
 
     pci_init(PCI_CONFIG_TYPE_1);
     pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 0, 0, 0, 0);
+    pci_register_slot(0x07, PCI_CARD_SOUTHBRIDGE, 1, 2, 3, 4);
+    pci_register_slot(0x0E, PCI_CARD_NETWORK,     3, 4, 1, 2); /* Intel 82558 Ethernet */
+	pci_register_slot(0x0F, PCI_CARD_NORMAL,      1, 2, 3, 4); /* Slot 01 */
+	pci_register_slot(0x10, PCI_CARD_NORMAL,      2, 3, 4, 1); /* Slot 02 */
+	pci_register_slot(0x12, PCI_CARD_NORMAL,      3, 4, 1, 2); /* Slot 03 */
+	pci_register_slot(0x14, PCI_CARD_NORMAL,      4, 1, 2, 3); /* Slot 04 */
     pci_register_slot(0x01, PCI_CARD_AGPBRIDGE,   1, 2, 3, 4);
-    pci_register_slot(0x07, PCI_CARD_SOUTHBRIDGE, 0, 0, 0, 4);
-    pci_register_slot(0x0B, PCI_CARD_NORMAL,      3, 4, 1, 2);
-    pci_register_slot(0x12, PCI_CARD_NORMAL,      2, 3, 4, 1);
-    pci_register_slot(0x13, PCI_CARD_NORMAL,      1, 2, 3, 4);
-
-    device_add(&i440ex_device);
-    device_add(&piix4e_device);
-    device_add_params(&fdc37mx0x_device, (void *) (FDC37M60X | FDC37XXX2 | FDC37C93X_NO_NVR | FDC37XXXX_370));
+    device_add(&i440lx_device);
+    device_add(&piix4_device);
+    device_add_params(&fdc37c67x_device, (void *) (FDC37XXX2));
     device_add(&intel_flash_bxt_device);
+    spd_register(SPD_TYPE_SDRAM, 0x7, 128);
+	device_add(&lm78_device);
+    hwm_values.voltages[1]     = 1500; /* IN1 (unknown purpose, assumed Vtt) */
+    hwm_values.fans[0]         = 3000;    /* unused */
+    hwm_values.fans[1]         = 3000;    /* unused */
+	hwm_values.fans[2]         = 3000;    /* unused */
+    hwm_values.temperatures[1] += 4; /* CPU offset */
 
-    /* The LM78 Hardware Monitor on this board is optional. */
-    if (enable_hwm)
-        device_add(&lm78_device);
+    return ret;
+}
 
-    if ((gfxcard[0] == VID_INTERNAL) && machine_get_vid_device(machine))
+int
+machine_at_d981_init(const machine_t *model)
+{
+    int ret;
+
+    ret = bios_load_linear("roms/machines/d981/omf.BIN",
+                           0x000c0000, 262144, 0);
+
+    if (bios_only || !ret)
+        return ret;
+
+    machine_at_common_init(model);
+
+    pci_init(PCI_CONFIG_TYPE_1);
+    pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 1, 2, 3, 4);
+	pci_register_slot(0x01, PCI_CARD_AGPBRIDGE,   1, 2, 3, 4); /* Onboard */
+	pci_register_slot(0x06, PCI_CARD_SCSI,        3, 0, 0, 0); /* Slot 01 */
+    pci_register_slot(0x07, PCI_CARD_SOUTHBRIDGE, 0, 0, 0, 4); /* Onboard */
+    pci_register_slot(0x0E, PCI_CARD_NORMAL,      1, 2, 3, 4); /* Slot 01 */
+    pci_register_slot(0x10, PCI_CARD_NORMAL,      2, 3, 4, 1); /* Slot 02 */
+    pci_register_slot(0x12, PCI_CARD_NORMAL,      3, 4, 1, 2); /* Onboard */
+    pci_register_slot(0x14, PCI_CARD_NORMAL,      4, 1, 2, 3); /* Slot 03 */
+    device_add(&i440lx_device);
+    device_add(&piix4_device);
+    device_add_params(&pc87317_device, (void *) (PCX730X_PHOENIX_42 | PCX7317_PC87317));
+    device_add(&amd_flash_29f002nbt_device);
+    spd_register(SPD_TYPE_SDRAM, 0xF, 512);
+	
+	if (sound_card_current[0] == SOUND_INTERNAL)
+        machine_snd = device_add(machine_get_snd_device(machine));
+
+    return ret;
+}
+
+int
+machine_at_d1026_init(const machine_t *model)
+{
+    int ret;
+
+    ret = bios_load_linear("roms/machines/d1026/omf.BIN",
+                           0x000c0000, 262144, 0);
+
+    if (bios_only || !ret)
+        return ret;
+
+    machine_at_common_init(model);
+
+    pci_init(PCI_CONFIG_TYPE_1);
+    pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 1, 2, 3, 4);
+	pci_register_slot(0x01, PCI_CARD_AGPBRIDGE,   1, 2, 3, 4); /* Onboard */
+    pci_register_slot(0x07, PCI_CARD_SOUTHBRIDGE, 0, 0, 0, 4); /* Onboard */
+    pci_register_slot(0x09, PCI_CARD_NETWORK,     2, 0, 0, 0); /* Slot 01 */
+    pci_register_slot(0x10, PCI_CARD_NORMAL,      4, 1, 2, 3); /* Slot 02 */
+	pci_register_slot(0x11, PCI_CARD_NORMAL,      3, 2, 4, 1); /* Slot 02 */
+    pci_register_slot(0x12, PCI_CARD_NORMAL,      2, 1, 3, 4); /* Onboard */
+    pci_register_slot(0x14, PCI_CARD_NORMAL,      1, 3, 2, 4); /* Slot 03 */
+    device_add(&i440lx_device);
+    device_add(&piix4_device);
+    device_add_params(&pc87317_device, (void *) (PCX730X_PHOENIX_42 | PCX7317_PC87317));
+    device_add(&amd_flash_29f002nbt_device);
+    spd_register(SPD_TYPE_SDRAM, 0x30, 256);
+	
+	if (gfxcard[0] == VID_INTERNAL)
         device_add(machine_get_vid_device(machine));
 
     if (sound_card_current[0] == SOUND_INTERNAL)
         device_add(machine_get_snd_device(machine));
 
+    if ((net_cards_conf[0].device_num == NET_INTERNAL) && machine_get_net_device(machine))
+        device_add(machine_get_net_device(machine));
+
     return ret;
 }
 
-static const device_config_t p6i440e2_config[] = {
-    // clang-format off
-    {
-        .name           = "enable_hwm",
-        .description    = "Hardware Monitor",
-        .type           = CONFIG_BINARY,
-        .default_string = NULL,
-        .default_int    = 1,
-        .file_filter    = NULL,
-        .spinner        = { 0 },
-        .selection      = { { 0 } },
-        .bios           = { { 0 } }
-    },
-    { .name = "", .description = "", .type = CONFIG_END }
-    // clang-format on
-};
+int
+machine_at_d1085_init(const machine_t *model)
+{
+    int ret;
+ 
+    ret = bios_load_linear("roms/machines/d1085/BIOS.ROM",
+                           0x000c0000, 262144, 0);
+ 
+    if (bios_only || !ret)
+        return ret;
+ 
+    machine_at_common_init(model);
+ 
+    pci_init(PCI_CONFIG_TYPE_1);
+    pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 0, 0, 0, 0);
+	pci_register_slot(0x01, PCI_CARD_AGPBRIDGE,   1, 2, 3, 4);
+    pci_register_slot(0x07, PCI_CARD_SOUTHBRIDGE, 0, 0, 0, 4);
+    pci_register_slot(0x0C, PCI_CARD_NORMAL,      1, 2, 3, 4);
+    pci_register_slot(0x0D, PCI_CARD_NORMAL,      2, 3, 4, 1);
+    pci_register_slot(0x0E, PCI_CARD_NORMAL,      3, 4, 1, 2);
+	pci_register_slot(0x0F, PCI_CARD_NORMAL,      4, 1, 2, 3);
+ 
+    device_add(&i440lx_device);
+    device_add(&piix4e_device);
+    device_add_params(&fdc37mx0x_device, (void *) (FDC37M70X | FDC37XXX5 | FDC37XXXX_370));
+    device_add(&amd_flash_29f002nbt_device);
+    spd_register(SPD_TYPE_SDRAM, 0x30, 256);
+ 
+    return ret;
+}
 
-const device_t p6i440e2_device = {
-    .name          = "QDI EXCELLENT II",
-    .internal_name = "p6i440e2",
-    .flags         = 0,
-    .local         = 0,
-    .init          = NULL,
-    .close         = NULL,
-    .reset         = NULL,
-    .available     = NULL,
-    .speed_changed = NULL,
-    .force_redraw  = NULL,
-    .config        = p6i440e2_config
-};
+
+
+int
+machine_at_p6dlh_init(const machine_t *model)
+{
+    int ret;
+
+    ret = bios_load_linear("roms/machines/p6dlh/dlhb13.rom",
+                           0x000c0000, 262144, 0);
+
+    if (bios_only || !ret)
+        return ret;
+
+    machine_at_common_init(model);
+
+    pci_init(PCI_CONFIG_TYPE_1);
+    pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 1, 2, 3, 4); /* Onboard */
+	pci_register_slot(0x01, PCI_CARD_AGPBRIDGE,   1, 2, 3, 4); /* Onboard */
+	pci_register_slot(0x07, PCI_CARD_SOUTHBRIDGE, 0, 0, 0, 4); /* Onboard */
+	pci_register_slot(0x0D, PCI_CARD_NORMAL,      4, 1, 2, 3); /* Slot 06 */
+	pci_register_slot(0x0E, PCI_CARD_NORMAL,      3, 4, 1, 2); /* Slot 05 */
+	pci_register_slot(0x0F, PCI_CARD_NORMAL,      2, 3, 4, 1); /* Slot 01 */
+	pci_register_slot(0x10, PCI_CARD_NORMAL,      1, 2, 3, 4); /* Slot 02 */
+	pci_register_slot(0x12, PCI_CARD_NORMAL,      1, 0, 0, 0); /* Slot 03 */
+	pci_register_slot(0x14, PCI_CARD_NORMAL,      4, 1, 2, 3); /* Slot 04 */
+    device_add(&i440lx_device);
+    device_add(&piix4_device);
+    {
+        /* Ein-Prozessor-Verdrahtung wie bei der S2DGE (angenommen, nicht fuer dieses Board belegt). */
+        static const ioapic_legacy_irq_routing_t irq_routing = {
+            .irq_to_intin  = IOAPIC_LEGACY_IRQ_ROUTE_ISA,
+            .pirq_to_intin = IOAPIC_PIRQ_ROUTE_82093AA
+        };
+        void *ioapic = device_add_params(&ioapic_validated_up_device,
+                                         (void *) IOAPIC_TOPOLOGY_UP_APIC_DEFAULT);
+
+        ioapic_set_legacy_irq_routing(ioapic, &irq_routing);
+    }
+    device_add_params(&pc87307_device, (void *) (PCX730X_AMI | PCX7307_PC87307 | PCX730X_15C));
+    device_add(&winbond_flash_w29c020_device);
+	
+    spd_register(SPD_TYPE_SDRAM, 0xF, 256);
+    device_add(&lm78_device);
+    device_add(ics9xxx_get(ICS9250_08));
+    return ret;
+}
+
+int
+machine_at_ti6nlm_init(const machine_t *model)
+{
+    int ret;
+
+    ret = bios_load_linear("roms/machines/ti6nlm/ti6nlm3.rom",
+                           0x000e0000, 131072, 0);
+
+    if (bios_only || !ret)
+        return ret;
+
+    machine_at_common_init(model);
+
+    pci_init(PCI_CONFIG_TYPE_1);
+    pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 0, 0, 0, 0); /* Onboard */
+	pci_register_slot(0x01, PCI_CARD_AGPBRIDGE,   1, 2, 3, 4); /* Onboard */
+	pci_register_slot(0x07, PCI_CARD_SOUTHBRIDGE, 1, 2, 3, 4); /* Onboard */
+	pci_register_slot(0x08, PCI_CARD_NORMAL,      1, 2, 3, 4); /* Slot 01 */
+	pci_register_slot(0x09, PCI_CARD_NORMAL, 	  2, 3, 4, 1); /* Slot 02 */
+	pci_register_slot(0x0A, PCI_CARD_NORMAL, 	  3, 4, 1, 2); /* Slot 03 */
+	pci_register_slot(0x0B, PCI_CARD_NORMAL, 	  4, 1, 2, 3); /* Slot 04 */
+    device_add(&i440lx_device);
+    device_add(&piix4_device);
+    device_add_params(&fdc37c93x_device, (void *) (FDC37XXX2 | FDC37C93X_NORMAL | FDC37C93X_NO_NVR));
+    device_add(&winbond_flash_w29c010_device);
+    spd_register(SPD_TYPE_SDRAM, 0x03, 256);
+    device_add(&w83781d_device);       /* fans: CPU, CHS, PS; temperatures: unused, CPU, System */
+    hwm_values.temperatures[0] = 0;    /* unused */
+    hwm_values.voltages[1]     = 1500; /* CPUVTT */
+	
+	if (gfxcard[0] == VID_INTERNAL)
+        device_add(machine_get_vid_device(machine));
+	
+	if (sound_card_current[0] == SOUND_INTERNAL)
+        machine_snd = device_add(machine_get_snd_device(machine));
+
+    return ret;
+}
 
 int
 machine_at_p6i440e2_init(const machine_t *model)
@@ -2203,6 +3173,487 @@ machine_at_be6ii_12_20_init(const machine_t *model)
 }
 
 int
+machine_at_garry_init(const machine_t *model)
+{
+    int ret;
+
+    ret = bios_load_linear("roms/machines/garry/rom.bin",
+                           0x000c0000, 262144, 0);
+
+    if (bios_only || !ret)
+        return ret;
+
+    machine_at_common_init(model);
+
+    pci_init(PCI_CONFIG_TYPE_1);
+    pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 0, 0, 0, 0); /* Onboard */
+	pci_register_slot(0x01, PCI_CARD_AGPBRIDGE,   3, 4, 0, 0); /* Onboard */
+	pci_register_slot(0x14, PCI_CARD_SOUTHBRIDGE, 0, 0, 0, 4); /* Onboard */
+	pci_register_slot(0x0D, PCI_CARD_NORMAL,      1, 2, 3, 4); /* Slot 01 */
+	pci_register_slot(0x0E, PCI_CARD_NORMAL, 	  2, 3, 4, 1); /* Slot 02 */
+	pci_register_slot(0x0F, PCI_CARD_NORMAL, 	  3, 4, 1, 2); /* Slot 03 */
+    device_add(&i440ex_device);
+    device_add(&piix4e_device);
+	device_add(ics9xxx_get(ICS9150_08));
+	device_add_params(&pc87309_device, (void *) (PCX730X_15C | PCX730X_AMI | PC87309_PC87309));
+    device_add(&amd_flash_am29f002t_device);
+    spd_register(SPD_TYPE_SDRAM, 0x7, 256);
+    return ret;
+}
+
+int
+machine_at_optiplexe1_init(const machine_t *model)
+{
+    int ret;
+
+    ret = bios_load_linear("roms/machines/optiplexe1/DELL.ROM",
+                           0x000c0000, 262144, 0);
+
+    if (bios_only || !ret)
+        return ret;
+
+    machine_at_common_init(model);
+
+    pci_init(PCI_CONFIG_TYPE_1);
+    pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 0, 0, 0, 0); /* Onboard */
+	pci_register_slot(0x01, PCI_CARD_AGPBRIDGE,   1, 2, 3, 4); /* Onboard */
+	pci_register_slot(0x07, PCI_CARD_SOUTHBRIDGE, 0, 0, 0, 4); /* Onboard */
+	pci_register_slot(0x0D, PCI_CARD_NORMAL,      2, 1, 3, 4); /* Slot 01 */
+	pci_register_slot(0x0E, PCI_CARD_NORMAL, 	  3, 4, 2, 1); /* Slot 02 */
+	pci_register_slot(0x11, PCI_CARD_NORMAL, 	  4, 0, 0, 0); /* Onboard ATi Rage IIc AGP */
+	pci_register_slot(0x10, PCI_CARD_NETWORK,     4, 0, 0, 0); /* Onboard 3C905B */
+
+    if ((gfxcard[0] == VID_INTERNAL) && machine_get_vid_device(machine))
+        device_add(machine_get_vid_device(machine));
+
+    if ((net_cards_conf[0].device_num == NET_INTERNAL) && machine_get_net_device(machine))
+        device_add(machine_get_net_device(machine));
+
+    device_add(&i440ex_device);
+    device_add(&piix4_device);
+	device_add(ics9xxx_get(ICS9150_08));
+	
+	if (sound_card_current[0] == SOUND_INTERNAL)
+        device_add(machine_get_snd_device(machine));
+	
+    device_add_params(&pc87309_device, (void *) (PCX730X_PHOENIX_42 | PC87309_PC87309));
+    device_add(&intel_flash_bxt_device);
+    spd_register(SPD_TYPE_SDRAM, 0x03, 256);
+    return ret;
+}
+
+int
+machine_at_brio83xx_init(const machine_t *model)
+{
+    int ret;
+
+    ret = bios_load_linear("roms/machines/brio83xx/QHL0700.rom",
+                           0x000c0000, 262144, 0);
+
+    if (bios_only || !ret)
+        return ret;
+
+    machine_at_common_init(model);
+
+    pci_init(PCI_CONFIG_TYPE_1);
+    // Actual settings!
+    pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 1, 2, 3, 4); /* Onboard */
+    pci_register_slot(0x01, PCI_CARD_AGPBRIDGE,   1, 2, 3, 4); /* Onboard */
+    pci_register_slot(0x07, PCI_CARD_SOUTHBRIDGE, 1, 2, 3, 4); /* Onboard */
+    pci_register_slot(0x0F, PCI_CARD_NORMAL,      1, 2, 3, 4); /* Slot 01 */
+    pci_register_slot(0x10, PCI_CARD_NORMAL,      2, 3, 4, 1); /* Slot 02 */
+    pci_register_slot(0x12, PCI_CARD_NORMAL,      3, 4, 1, 2); /* Slot 03 */
+    pci_register_slot(0x14, PCI_CARD_VIDEO,       1, 2, 3, 4); /* Onboard */
+
+    if (gfxcard[0] == VID_INTERNAL)
+        device_add(machine_get_vid_device(machine));
+
+    device_add(&i440ex_device);
+    device_add(&piix4_device);
+
+    device_add_params(&fdc37c67x_device, (void *) (FDC37XXX5));
+
+    /* Chip not quite confirmed, but this does operate fine. */
+    device_add(&sst_flash_29ee020_device);
+
+    spd_register(SPD_TYPE_SDRAM, 0x3, 256);
+
+    return ret;
+}
+
+static const device_config_t como_config[] = {
+    // clang-format off
+    {
+        .name           = "bios",
+        .description    = "BIOS Version",
+        .type           = CONFIG_BIOS,
+        .default_string = "como",
+        .default_int    = 0,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = { { 0 } },
+        .bios           = {
+            {
+                .name          = "AMIBIOS 6 (071595) - Revision 1.08 (Olivetti OEM)",
+                .internal_name = "como_olivetti",
+                .bios_type     = BIOS_NORMAL,
+                .files_no      = 1,
+                .local         = 0,
+                .size          = 262144,
+                .files         = { "roms/machines/como/COMO_Olivetti_OEM.ROM", "" }
+            },
+            {
+                .name          = "AMIBIOS 6 (071595) - Revision 1.12 (eMachines OEM)",
+                .internal_name = "como",
+                .bios_type     = BIOS_NORMAL,
+                .files_no      = 1,
+                .local         = 0,
+                .size          = 262144,
+                .files         = { "roms/machines/como/COMO.ROM", "" }
+            },
+            { .files_no = 0 }
+        }
+    },
+    {
+        .name           = "enable_hwm",
+        .description    = "Hardware Monitor",
+        .type           = CONFIG_BINARY,
+        .default_string = NULL,
+        .default_int    = 1,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = { { 0 } },
+        .bios           = { { 0 } }
+    },
+    { .name = "", .description = "", .type = CONFIG_END }
+    // clang-format on
+};
+
+const device_t como_device = {
+    .name          = "TriGem Como",
+    .internal_name = "como",
+    .flags         = 0,
+    .local         = 0,
+    .init          = NULL,
+    .close         = NULL,
+    .reset         = NULL,
+    .available     = NULL,
+    .speed_changed = NULL,
+    .force_redraw  = NULL,
+    .config        = como_config
+};
+
+int
+machine_at_vl603sni_init(const machine_t *model)
+{
+    int ret;
+
+    ret = bios_load_linear("roms/machines/vl603sni/114iq126.bin",
+                           0x000e0000, 131072, 0);
+
+    if (bios_only || !ret)
+        return ret;
+
+    machine_at_common_init(model);
+
+    pci_init(PCI_CONFIG_TYPE_1);
+    pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 1, 2, 3, 4);
+    pci_register_slot(0x07, PCI_CARD_SOUTHBRIDGE, 0, 0, 0, 4);
+	pci_register_slot(0x08, PCI_CARD_NORMAL, 1, 2, 3, 4);
+    pci_register_slot(0x09, PCI_CARD_NORMAL, 2, 3, 4, 1);
+    pci_register_slot(0x01, PCI_CARD_AGPBRIDGE, 1, 2, 3, 4);
+    device_add(&i440ex_device);
+    device_add(&piix4_device);
+    device_add_params(machine_get_kbc_device(machine), (void *) model->kbc_params);
+    device_add(&it8671f_device);
+    device_add(&sst_flash_29ee010_device);
+    spd_register(SPD_TYPE_SDRAM, 0x03, 256);
+    device_add(&w83781d_device);       /* fans: CPU, CHS, PS; temperatures: unused, CPU, System */
+    hwm_values.temperatures[0] = 0;    /* unused */
+    hwm_values.voltages[1]     = 1500; /* CPUVTT */
+
+    return ret;
+}
+
+int
+machine_at_ergoproe366_init(const machine_t *model)
+{
+    int ret;
+
+    ret = bios_load_linear("roms/machines/ergoproe366/6EMMP_J1.123",
+                           0x000c0000, 262144, 0);
+
+    if (bios_only || !ret)
+        return ret;
+
+    machine_at_common_init(model);
+
+    pci_init(PCI_CONFIG_TYPE_1);
+    pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 1, 2, 3, 4);
+    pci_register_slot(0x07, PCI_CARD_SOUTHBRIDGE, 0, 0, 0, 4);
+	pci_register_slot(0x08, PCI_CARD_NORMAL, 1, 2, 3, 4);
+    pci_register_slot(0x09, PCI_CARD_NORMAL, 2, 3, 4, 1);
+    pci_register_slot(0x01, PCI_CARD_AGPBRIDGE, 1, 2, 3, 4);
+    device_add(&i440ex_device);
+    device_add(&piix4e_device);
+    device_add_params(machine_get_kbc_device(machine), (void *) model->kbc_params);
+    device_add(&it8671f_device);
+    device_add(&sst_flash_29ee020_device);
+    spd_register(SPD_TYPE_SDRAM, 0x03, 256);
+    device_add(&w83781d_device);       /* fans: CPU, CHS, PS; temperatures: unused, CPU, System */
+    hwm_values.temperatures[0] = 0;    /* unused */
+    hwm_values.voltages[1]     = 1500; /* CPUVTT */
+
+    return ret;
+}
+
+static const device_config_t sahara2_config[] = {
+    // clang-format off
+    {
+        .name           = "bios",
+        .description    = "BIOS Version",
+        .type           = CONFIG_BIOS,
+        .default_string = "smallpc20",
+        .default_int    = 0,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = { { 0 } },
+        .bios           = {
+            {
+                .name          = "HP Small PC 20",
+                .internal_name = "smallpc20",
+                .bios_type     = BIOS_NORMAL,
+                .files_no      = 1,
+                .local         = 0,
+                .size          = 262144,
+                .files         = { "roms/machines/sahara2/115RW149.BIN", "" }
+            },
+            {
+                .name          = "HP Net PC 20",
+                .internal_name = "netpc20",
+                .bios_type     = BIOS_NORMAL,
+                .files_no      = 1,
+                .local         = 0,
+                .size          = 262144,
+                .files         = { "roms/machines/sahara2/115RW14N.BIN", "" }
+            },
+            { .files_no = 0 }
+        }
+    },
+    { .name = "", .description = "", .type = CONFIG_END }
+    // clang-format on
+};
+
+const device_t sahara2_device = {
+    .name          = "FIC SAHARA-II",
+    .internal_name = "sahara2_device",
+    .flags         = 0,
+    .local         = 0,
+    .init          = NULL,
+    .close         = NULL,
+    .reset         = NULL,
+    .available     = NULL,
+    .speed_changed = NULL,
+    .force_redraw  = NULL,
+    .config        = sahara2_config
+};
+
+int
+machine_at_sahara2_init(const machine_t *model)
+{
+    int         ret = 0;
+    const char *fn;
+
+    /* No ROMs available */
+    if (!device_available(model->device))
+        return ret;
+
+    device_context(model->device);
+    fn  = device_get_bios_file(machine_get_device(machine), device_get_config_bios("bios"), 0);
+    ret = bios_load_linear(fn, 0x000c0000, 262144, 0);
+    device_context_restore();
+
+    machine_at_common_init(model);
+
+    pci_init(PCI_CONFIG_TYPE_1);
+    pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 0, 0, 0, 0);
+	pci_register_slot(0x01, PCI_CARD_AGPBRIDGE,   1, 2, 3, 4);
+    pci_register_slot(0x07, PCI_CARD_SOUTHBRIDGE, 1, 2, 3, 4);
+	pci_register_slot(0x08, PCI_CARD_NORMAL,      1, 2, 3, 4);
+    pci_register_slot(0x09, PCI_CARD_NORMAL,      2, 3, 4, 1);
+    pci_register_slot(0x0A, PCI_CARD_NETWORK,     3, 4, 1, 2);
+    device_add(&i440ex_device);
+    device_add(&piix4e_device);
+    device_add(&it8671f_device);
+    device_add(&winbond_flash_w29c020_device);
+    spd_register(SPD_TYPE_SDRAM, 0x7, 256);
+	
+	if ((gfxcard[0] == VID_INTERNAL) && machine_get_vid_device(machine))
+        device_add(machine_get_vid_device(machine));
+
+    if (sound_card_current[0] == SOUND_INTERNAL)
+        device_add(machine_get_snd_device(machine));
+	
+	if ((net_cards_conf[0].device_num == NET_INTERNAL) && machine_get_net_device(machine))
+        device_add(machine_get_net_device(machine));
+
+    return ret;
+}
+
+int
+machine_at_vl609_init(const machine_t *model)
+{
+    int ret;
+
+    ret = bios_load_linear("roms/machines/vl609/HS0105.ROM",
+                           0x000c0000, 262144, 0);
+
+    if (bios_only || !ret)
+        return ret;
+
+    machine_at_common_init(model);
+
+    pci_init(PCI_CONFIG_TYPE_1);
+    pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 1, 2, 3, 4);
+	pci_register_slot(0x01, PCI_CARD_AGPBRIDGE, 1, 2, 3, 4);
+    pci_register_slot(0x07, PCI_CARD_SOUTHBRIDGE, 1, 2, 3, 4);
+	pci_register_slot(0x09, PCI_CARD_NORMAL, 2, 3, 4, 1);
+    pci_register_slot(0x0A, PCI_CARD_NORMAL, 3, 4, 1, 2);
+	pci_register_slot(0x0B, PCI_CARD_NORMAL, 4, 1, 2, 3);
+    device_add(&i440ex_device);
+    device_add(&piix4e_device);
+    device_add_params(&pc87309_device, (void *) (PCX730X_AMI | PC87309_PC87309));
+    device_add(ics9xxx_get(ICS9150_08));
+    device_add(&sst_flash_29ee020_device);
+    spd_register(SPD_TYPE_SDRAM, 0x03, 128);
+    device_add(&lm78_device);       /* fans: CPU, CHS, PS; temperatures: unused, CPU, System */
+    hwm_values.temperatures[0] = 0;    /* unused */
+    hwm_values.voltages[1]     = 1500; /* CPUVTT */
+	
+	if (sound_card_current[0] == SOUND_INTERNAL)
+        device_add(machine_get_snd_device(machine));
+
+    return ret;
+}
+
+int
+machine_at_como_init(const machine_t *model)
+{
+    int     ret;
+    uint8_t enable_hwm;
+
+    ret = bios_load_linear("roms/machines/como/Como.rom",
+                           0x000c0000, 262144, 0);
+
+    if (bios_only || !ret)
+        return ret;
+
+    device_context(model->device);
+    enable_hwm = machine_get_config_int("enable_hwm");
+    device_context_restore();
+
+    machine_at_common_init(model);
+
+    pci_init(PCI_CONFIG_TYPE_1);
+    pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 1, 2, 3, 4);
+    pci_register_slot(0x07, PCI_CARD_SOUTHBRIDGE, 0, 0, 0, 4);
+	pci_register_slot(0x08, PCI_CARD_NORMAL, 1, 2, 3, 4);
+    pci_register_slot(0x09, PCI_CARD_NORMAL, 2, 3, 4, 1);
+    pci_register_slot(0x01, PCI_CARD_AGPBRIDGE, 1, 2, 3, 4);
+    device_add(&i440ex_device);
+    device_add(&piix4e_device);
+    device_add_params(&fdc37mx0x_device, (void *) (FDC37M60X | FDC37XXX2 | FDC37C93X_NO_NVR | FDC37XXXX_370));
+    device_add(ics9xxx_get(ICS9150_08));
+    device_add(&sst_flash_29ee020_device);
+    spd_register(SPD_TYPE_SDRAM, 0x03, 128);
+
+    /* The LM78 Hardware Monitor on this board is optional. */
+    if (enable_hwm) {
+        device_add(&lm78_device);       /* fans: CPU, CHS, PS; temperatures: unused, CPU, System */
+        hwm_values.temperatures[0] = 0;    /* unused */
+        hwm_values.voltages[1]     = 1500; /* CPUVTT */
+    }
+
+    if ((gfxcard[0] == VID_INTERNAL) && machine_get_vid_device(machine))
+        device_add(machine_get_vid_device(machine));
+
+    if (sound_card_current[0] == SOUND_INTERNAL)
+        device_add(machine_get_snd_device(machine));
+
+    return ret;
+}
+
+static const device_config_t p6i440e2_config[] = {
+    // clang-format off
+    {
+        .name           = "enable_hwm",
+        .description    = "Hardware Monitor",
+        .type           = CONFIG_BINARY,
+        .default_string = NULL,
+        .default_int    = 1,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = { { 0 } },
+        .bios           = { { 0 } }
+    },
+    { .name = "", .description = "", .type = CONFIG_END }
+    // clang-format on
+};
+
+const device_t p6i440e2_device = {
+    .name          = "QDI EXCELLENT II",
+    .internal_name = "p6i440e2",
+    .flags         = 0,
+    .local         = 0,
+    .init          = NULL,
+    .close         = NULL,
+    .reset         = NULL,
+    .available     = NULL,
+    .speed_changed = NULL,
+    .force_redraw  = NULL,
+    .config        = p6i440e2_config
+};
+
+/* i440BX */
+int
+machine_at_sbc770_init(const machine_t *model)
+{
+    int ret;
+
+    ret = bios_load_linear("roms/machines/sbc770/770r1.BIN",
+                           0x000c0000, 262144, 0);
+
+    if (bios_only || !ret)
+        return ret;
+
+    machine_at_common_init(model);
+
+    pci_init(PCI_CONFIG_TYPE_1);
+    pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 0, 0, 0, 0);
+    pci_register_slot(0x07, PCI_CARD_SOUTHBRIDGE, 1, 2, 3, 4);
+    pci_register_slot(0x09, PCI_CARD_NORMAL,      2, 3, 4, 1);
+    pci_register_slot(0x11, PCI_CARD_NORMAL,      1, 2, 3, 4);
+    pci_register_slot(0x12, PCI_CARD_NORMAL,      4, 1, 2, 3);
+    pci_register_slot(0x13, PCI_CARD_NORMAL,      3, 4, 1, 2);
+    pci_register_slot(0x14, PCI_CARD_NORMAL,      2, 3, 4, 1);
+	pci_register_slot(0x0B, PCI_CARD_VIDEO,       0, 0, 0, 0); /* Video */
+    pci_register_slot(0x01, PCI_CARD_AGPBRIDGE,   1, 2, 3, 4);
+    device_add(&i440bx_device);
+    device_add(&piix4e_device);
+    device_add_params(&w83977_device, (void *) (W83977TF | W83977_AMI | W83977_NO_NVR));
+    device_add(&intel_flash_bxt_device);
+    spd_register(SPD_TYPE_SDRAM, 0xF, 256);
+    device_add(&w83781d_device);     /* fans: Chassis, CPU, Power; temperatures: MB, unused, CPU */
+    hwm_values.temperatures[1] = 0;  /* unused */
+    hwm_values.temperatures[2] -= 3; /* CPU offset */
+	
+	if (gfxcard[0] == VID_INTERNAL)
+        device_add(machine_get_vid_device(machine));
+
+    return ret;
+}
+
+int
 machine_at_bf6_init(const machine_t *model)
 {
     int ret;
@@ -2226,7 +3677,6 @@ machine_at_bf6_init(const machine_t *model)
     pci_register_slot(0x0F, PCI_CARD_NORMAL,      2, 3, 4, 1);
     pci_register_slot(0x13, PCI_CARD_NORMAL,      3, 3, 1, 2);
     pci_register_slot(0x01, PCI_CARD_AGPBRIDGE,   1, 2, 3, 4);
-
     device_add(&i440bx_device);
     device_add(&piix4e_device);
     device_add_params(&w83977_device, (void *) (W83977EF | W83977_AMI | W83977_NO_NVR));
@@ -2400,6 +3850,206 @@ const device_t p2bls_device = {
     .config        = p2bls_config
 };
 
+/* Board logic of the V66XA at ports 0EAh/0EBh (index/data). Only register 1
+   bit 6 is known: it inverts flash address line A17, so E0000 shows the
+   first 64K of the flash (the packed video BIOS, which the system BIOS
+   unpacks to C0000) and F0000 the second 64K (its INT 10h code). The rest
+   is storage only. Reverse-engineered from the BIOS, not from a datasheet. */
+static uint8_t v66xa_logic_idx;
+static uint8_t v66xa_logic_reg[256];
+
+static uint8_t
+v66xa_logic_read(uint16_t port, void *priv)
+{
+    (void) priv;
+    return (port & 1) ? v66xa_logic_reg[v66xa_logic_idx] : v66xa_logic_idx;
+}
+
+static void
+v66xa_logic_write(uint16_t port, uint8_t val, void *priv)
+{
+    (void) priv;
+    if (!(port & 1)) {
+        v66xa_logic_idx = val;
+        return;
+    }
+    v66xa_logic_reg[v66xa_logic_idx] = val;
+    if (v66xa_logic_idx == 0x01)
+        sst_set_xor(!!(val & 0x40));
+}
+
+/* Acer V66XA: Intel 440BX + PIIX4E, SMSC FDC37C935APM, ATI 3D Rage Pro AGP on board,
+   AcerBIOS 03/30/98 (256 KB). */
+int
+machine_at_v66xa_init(const machine_t *model)
+{
+    int ret;
+
+    ret = bios_load_linear("roms/machines/v66xa/BIOS.ROM",
+                           0x000c0000, 262144, 0);
+
+    if (bios_only || !ret)
+        return ret;
+
+    machine_at_common_init(model);
+
+    pci_init(PCI_CONFIG_TYPE_1);
+    pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 0, 0, 0, 0);
+    pci_register_slot(0x01, PCI_CARD_AGPBRIDGE,   1, 2, 3, 4);
+    pci_register_slot(0x07, PCI_CARD_SOUTHBRIDGE, 1, 2, 3, 4);
+    pci_register_slot(0x0D, PCI_CARD_NORMAL,      2, 3, 4, 1);
+    pci_register_slot(0x0E, PCI_CARD_NORMAL,      3, 4, 1, 2);
+    pci_register_slot(0x0F, PCI_CARD_NORMAL,      4, 1, 2, 3);
+    pci_register_slot(0x10, PCI_CARD_NORMAL,      1, 2, 3, 4);
+
+    device_add(&i440bx_device);
+    device_add(&piix4e_device);
+    device_add_params(&fdc37c93x_device, (void *) (FDC37XXX5 | FDC37C93X_APM));
+    device_add_params(&winbond_flash_w29c020_device, (void *) SST_FORCE_128);
+    memset(v66xa_logic_reg, 0x00, sizeof(v66xa_logic_reg));
+    v66xa_logic_reg[0x01] = 0x3f;
+    io_sethandler(0x00ea, 0x0002, v66xa_logic_read, NULL, NULL, v66xa_logic_write, NULL, NULL, NULL);
+    spd_register(SPD_TYPE_SDRAM, 0x7, 256);
+	
+    if (gfxcard[0] == VID_INTERNAL) {
+        device_add(machine_get_vid_device(machine));
+    }
+
+    return ret;
+}
+
+/* IBM Aptiva 2163 (Acer-Platine "V66M"): Intel 440ZX + PIIX4E, SMSC FDC37M707
+   (Konfig-Port 3F0h), AcerBIOS V3.2 vom 07.07.1999 (256 KB). Das gepackte Modul
+   im zweiten 64K-Flashblock wird ueber PIIX4-GPO (PM-Register 37h, Bit 5)
+   per A17-Umschaltung eingeblendet - siehe acpi.c-Zeile. Per Reverse-
+   Engineering aus dem BIOS erschlossen, kein Datenblatt. */
+int
+machine_at_aptiva2163_init(const machine_t *model)
+{
+    int ret;
+
+    ret = bios_load_linear("roms/machines/aptiva2163/BIOS.ROM",
+                           0x000c0000, 262144, 0);
+
+    if (bios_only || !ret)
+        return ret;
+
+    machine_at_common_init(model);
+
+    pci_init(PCI_CONFIG_TYPE_1);
+    pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 0, 0, 0, 0);
+    pci_register_slot(0x01, PCI_CARD_AGPBRIDGE,   1, 2, 3, 4);
+    pci_register_slot(0x07, PCI_CARD_SOUTHBRIDGE, 1, 2, 3, 4);
+    pci_register_slot(0x0D, PCI_CARD_NORMAL,      2, 3, 4, 1);
+    pci_register_slot(0x0E, PCI_CARD_NORMAL,      3, 4, 1, 2);
+    pci_register_slot(0x0F, PCI_CARD_NORMAL,      4, 1, 2, 3);
+    pci_register_slot(0x10, PCI_CARD_NORMAL,      1, 2, 3, 4);
+
+    device_add(&i440zx_device);
+    device_add(&piix4e_device);
+    device_add_params(&fdc37mx0x_device, (void *) (FDC37M70X | FDC37XXX7 | FDC37C93X_NO_NVR));
+    device_add_params(&winbond_flash_w29c020_device, (void *) SST_FORCE_128);
+    spd_register(SPD_TYPE_SDRAM, 0x3, 256);
+
+    return ret;
+}
+
+int
+machine_at_p2bae_init(const machine_t *model)
+{
+    int ret;
+
+    ret = bios_load_linear("roms/machines/p2bae/3005u.bin",
+                           0x000c0000, 262144, 0);
+
+    if (bios_only || !ret)
+        return ret;
+
+    machine_at_common_init(model);
+
+    pci_init(PCI_CONFIG_TYPE_1);
+    pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 0, 0, 0, 0);
+    pci_register_slot(0x04, PCI_CARD_SOUTHBRIDGE, 1, 2, 3, 4);
+    pci_register_slot(0x05, PCI_CARD_SOUND,       4, 1, 2, 3);
+    pci_register_slot(0x06, PCI_CARD_NETWORK,     3, 4, 1, 2);
+    pci_register_slot(0x09, PCI_CARD_NORMAL,      4, 1, 2, 3);
+    pci_register_slot(0x0A, PCI_CARD_NORMAL,      3, 4, 1, 2);
+    pci_register_slot(0x0B, PCI_CARD_NORMAL,      2, 3, 4, 1);
+    pci_register_slot(0x01, PCI_CARD_AGPBRIDGE,   1, 2, 3, 4);
+    device_add(&i440bx_device);
+    device_add(&piix4e_device);
+    device_add_params(&w83977_device, (void *) (W83977EF | W83977_AMI | W83977_NO_NVR));
+    device_add(ics9xxx_get(ICS9150_08)); /* setting proper speeds requires some interaction with the AS97127F ASIC */
+    device_add(&sst_flash_39sf020_device);
+    spd_register(SPD_TYPE_SDRAM, 0xF, 256);
+    device_add(&w83781d_device);     /* fans: Chassis, CPU, Power; temperatures: MB, unused, CPU */
+    hwm_values.temperatures[1] = 0;  /* unused */
+    hwm_values.temperatures[2] -= 3; /* CPU offset */
+
+    return ret;
+}
+
+static const device_config_t p3bf_config[] = {
+    // clang-format off
+    {
+        .name           = "bios",
+        .description    = "BIOS Version",
+        .type           = CONFIG_BIOS,
+        .default_string = "p3bf",
+        .default_int    = 0,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = { { 0 } },
+        .bios           = {
+            {
+                .name          = "Award Medallion BIOS v6.0 - Revision 1004",
+                .internal_name = "p3bf_1004",
+                .bios_type     = BIOS_NORMAL,
+                .files_no      = 1,
+                .local         = 0,
+                .size          = 262144,
+                .files         = { "roms/machines/p3bf/bx3f1004.awd", "" }
+            },
+            {
+                .name          = "Award Medallion BIOS v6.0 - Revision 1006",
+                .internal_name = "p3bf_1006",
+                .bios_type     = BIOS_NORMAL,
+                .files_no      = 1,
+                .local         = 0,
+                .size          = 262144,
+                .files         = { "roms/machines/p3bf/BX3F1006.AWD", "" }
+            },
+            {
+                .name          = "Award Medallion BIOS v6.0 - Revision 1008 Beta 004",
+                .internal_name = "p3bf",
+                .bios_type     = BIOS_NORMAL,
+                .files_no      = 1,
+                .local         = 0,
+                .size          = 262144,
+                .files         = { "roms/machines/p3bf/1008f.004", "" }
+            },
+            { .files_no = 0 }
+        },
+    },
+    { .name = "", .description = "", .type = CONFIG_END }
+    // clang-format on
+};
+
+
+const device_t p3bf_device = {
+    .name          = "ASUS P3B-F",
+    .internal_name = "p3bf",
+    .flags         = 0,
+    .local         = 0,
+    .init          = NULL,
+    .close         = NULL,
+    .reset         = NULL,
+    .available     = NULL,
+    .speed_changed = NULL,
+    .force_redraw  = NULL,
+    .config        = p3bf_config
+};
+
 int
 machine_at_p2bls_init(const machine_t *model)
 {
@@ -2519,136 +4169,6 @@ const device_t p2bae_device = {
     .speed_changed = NULL,
     .force_redraw  = NULL,
     .config        = p2bae_config
-};
-
-int
-machine_at_p2bae_init(const machine_t *model)
-{
-    int         ret;
-    int         romby_bios;
-    uint8_t     enable_hwm;
-    const char *fn;
-    const char *bios_choice;
-    nvr_t      *sony_nvr;
-
-    if (!device_available(model->device))
-        return 0;
-
-    device_context(model->device);
-    bios_choice = device_get_config_bios("bios");
-    romby_bios  = !strcmp(bios_choice, "p2bae_romby");
-    fn          = device_get_bios_file(machine_get_device(machine), bios_choice, 0);
-    ret         = bios_load_linear(fn, 0x000c0000, 262144, 0);
-    enable_hwm  = machine_get_config_int("enable_hwm");
-    device_context_restore();
-
-    if (bios_only || !ret)
-        return ret;
-
-    machine_at_common_init(model);
-
-    /* Sony BIOS $PIR table slot assignments. */
-    pci_init(PCI_CONFIG_TYPE_1);
-    pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 0, 0, 0, 0);
-    pci_register_slot(0x04, PCI_CARD_SOUTHBRIDGE, 1, 2, 3, 4);
-    pci_register_slot(0x05, PCI_CARD_SOUND,       4, 1, 2, 3);
-    /* Device 0x06: onboard IEEE 1394 controller not currently emulated. */
-    pci_register_slot(0x09, PCI_CARD_NORMAL,      4, 1, 2, 3);
-    pci_register_slot(0x0A, PCI_CARD_NORMAL,      3, 4, 1, 2);
-    pci_register_slot(0x0B, PCI_CARD_NORMAL,      2, 3, 4, 1);
-    pci_register_slot(0x01, PCI_CARD_AGPBRIDGE,   1, 2, 3, 4);
-
-    device_add(&i440bx_device);
-    device_add(&piix4e_device);
-
-    /* Sony's BIOS and the optional ROM.by-patched BIOS need distinct CMOS
-       defaults on a brand-new VM. Never overwrite existing CMOS settings. */
-    sony_nvr = device_get_priv(&nvr_at_device);
-    if ((sony_nvr != NULL) && sony_nvr->is_new) {
-        const char *default_nvr = romby_bios
-            ? "roms/machines/p2bae/default_romby.nvr"
-            : "roms/machines/p2bae/default.nvr";
-        (void) nvr_load_default(sony_nvr, default_nvr);
-    }
-
-    /* W83977EF Super I/O, 2-Mbit BIOS flash, and two SDRAM DIMM sockets.
-       The flash vendor and PANSWOUT# power-button wiring are provisional. */
-    device_add_params(&w83977_device, (void *) (W83977EF | W83977_AMI | W83977_NO_NVR | W83977_PANSWOUT_PWRBTN));
-    device_add(&sst_flash_39sf020_device);
-    spd_register(SPD_TYPE_SDRAM, 0x3, 256);
-
-    /* AS99127F is documented on the related ASUS P3B-1394. It is optional
-       until the specific Sony OEM hardware-monitor variant is confirmed. */
-    if (enable_hwm) {
-        device_add(&as99127f_device);
-        hwm_values.voltages[4] = hwm_values.voltages[5];
-    }
-
-    if (sound_card_current[0] == SOUND_INTERNAL)
-        device_add(machine_get_snd_device(machine));
-
-    return ret;
-}
-
-static const device_config_t p3bf_config[] = {
-    // clang-format off
-    {
-        .name           = "bios",
-        .description    = "BIOS Version",
-        .type           = CONFIG_BIOS,
-        .default_string = "p3bf",
-        .default_int    = 0,
-        .file_filter    = NULL,
-        .spinner        = { 0 },
-        .selection      = { { 0 } },
-        .bios           = {
-            {
-                .name          = "Award Medallion BIOS v6.0 - Revision 1004",
-                .internal_name = "p3bf_1004",
-                .bios_type     = BIOS_NORMAL,
-                .files_no      = 1,
-                .local         = 0,
-                .size          = 262144,
-                .files         = { "roms/machines/p3bf/bx3f1004.awd", "" }
-            },
-            {
-                .name          = "Award Medallion BIOS v6.0 - Revision 1006",
-                .internal_name = "p3bf_1006",
-                .bios_type     = BIOS_NORMAL,
-                .files_no      = 1,
-                .local         = 0,
-                .size          = 262144,
-                .files         = { "roms/machines/p3bf/BX3F1006.AWD", "" }
-            },
-            {
-                .name          = "Award Medallion BIOS v6.0 - Revision 1008 Beta 004",
-                .internal_name = "p3bf",
-                .bios_type     = BIOS_NORMAL,
-                .files_no      = 1,
-                .local         = 0,
-                .size          = 262144,
-                .files         = { "roms/machines/p3bf/1008f.004", "" }
-            },
-            { .files_no = 0 }
-        },
-    },
-    { .name = "", .description = "", .type = CONFIG_END }
-    // clang-format on
-};
-
-
-const device_t p3bf_device = {
-    .name          = "ASUS P3B-F",
-    .internal_name = "p3bf",
-    .flags         = 0,
-    .local         = 0,
-    .init          = NULL,
-    .close         = NULL,
-    .reset         = NULL,
-    .available     = NULL,
-    .speed_changed = NULL,
-    .force_redraw  = NULL,
-    .config        = p3bf_config
 };
 
 int
@@ -2792,6 +4312,371 @@ machine_at_ax6bc_init(const machine_t *model)
     return ret;
 }
 
+int
+machine_at_deskproen_init(const machine_t *model)
+{
+    int ret;
+
+    ret = bios_load_linear("roms/machines/deskproen/rompaq.bin",
+                           0x000c0000, 262144, 0);
+
+    if (bios_only || !ret)
+        return ret;
+
+    machine_at_common_init(model);
+
+    /* Slots as the BIOS's $PIR table lists them; router PIIX4 at 00:14.0,
+       links 60h..63h = PIRQA..PIRQD. */
+    pci_init(PCI_CONFIG_TYPE_1);
+    pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 0, 0, 0, 0);
+    pci_register_slot(0x01, PCI_CARD_AGPBRIDGE,   3, 4, 0, 0);
+    pci_register_slot(0x0B, PCI_CARD_NETWORK,     2, 0, 0, 0);
+    pci_register_slot(0x0C, PCI_CARD_NORMAL,      1, 2, 3, 4);
+    pci_register_slot(0x0D, PCI_CARD_NORMAL,      1, 2, 3, 4);
+    pci_register_slot(0x0E, PCI_CARD_NORMAL,      2, 3, 4, 1);
+    pci_register_slot(0x0F, PCI_CARD_NORMAL,      3, 4, 1, 2);
+    pci_register_slot(0x10, PCI_CARD_NORMAL,      4, 1, 2, 3);
+    pci_register_slot(0x12, PCI_CARD_NORMAL,      2, 3, 4, 1);
+    pci_register_slot(0x14, PCI_CARD_SOUTHBRIDGE, 0, 0, 0, 4);
+    device_add(&i440bx_device);
+    device_add(&piix4e_device);
+    device_add(ics9xxx_get(ICS9150_08));
+    device_add_params(&pc87307_device, (void *) (PCX730X_15C | PCX730X_AMI | PCX7307_PC87307 | PCX730X_RTC | PCX730X_NO_SOC));
+    device_add(&amd_flash_am29f002t_device);
+	device_add(&compaq_security_device);
+    spd_register(SPD_TYPE_SDRAM, 0x7, 256);
+	
+    return ret;
+}
+
+int
+machine_at_deskproensff_init(const machine_t *model)
+{
+    int ret;
+
+    ret = bios_load_linear("roms/machines/deskproensff/rompaq.bin",
+                           0x000c0000, 262144, 0);
+
+    if (bios_only || !ret)
+        return ret;
+
+    machine_at_common_init(model);
+
+    /* Slots as the BIOS's $PIR table lists them; router PIIX4 at 00:14.0,
+       links 60h..63h = PIRQA..PIRQD. */
+    pci_init(PCI_CONFIG_TYPE_1);
+    pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 0, 0, 0, 0);
+    pci_register_slot(0x01, PCI_CARD_AGPBRIDGE,   3, 0, 0, 0); /* on-board ATI Rage Pro behind it */
+    pci_register_slot(0x0A, PCI_CARD_NETWORK,     4, 0, 0, 0); /* on-board Intel 82558B */
+    pci_register_slot(0x0D, PCI_CARD_NORMAL,      1, 2, 3, 4); /* riser slot 1 */
+    pci_register_slot(0x0E, PCI_CARD_NORMAL,      2, 3, 4, 1); /* riser slot 2 */
+    pci_register_slot(0x14, PCI_CARD_SOUTHBRIDGE, 0, 0, 0, 4);
+    device_add(&i440bx_device);
+    device_add(&piix4e_device);
+    device_add(ics9xxx_get(ICS9150_08));
+    device_add_params(&pc87307_device, (void *) (PCX730X_15C | PCX730X_AMI | PCX7307_PC87307 | PCX730X_RTC | PCX730X_NO_SOC));
+    device_add(&amd_flash_am29f002t_device);
+    device_add(&compaq_security_device); /* password latches at 0C06h/0C07h */
+    spd_register(SPD_TYPE_SDRAM, 0x7, 256);
+
+	if (gfxcard[0] == VID_INTERNAL)
+        device_add(machine_get_vid_device(machine));
+
+    if (sound_card_current[0] == SOUND_INTERNAL)
+        device_add(machine_get_snd_device(machine));
+
+    if ((net_cards_conf[0].device_num == NET_INTERNAL) && machine_get_net_device(machine))
+        device_add(machine_get_net_device(machine));
+
+    return ret;
+}
+
+
+
+int
+machine_at_deskpro440bx_init(const machine_t *model)
+{
+    int ret;
+
+    ret = bios_load_linear("roms/machines/deskpro440bx/rom.bin",
+                           0x000c0000, 262144, 0);
+
+    if (bios_only || !ret)
+        return ret;
+
+    machine_at_common_init(model);
+
+    pci_init(PCI_CONFIG_TYPE_1);
+    pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 0, 0, 0, 0); /* Onboard */
+	pci_register_slot(0x01, PCI_CARD_AGPBRIDGE,   3, 4, 0, 0); /* Onboard */
+	pci_register_slot(0x14, PCI_CARD_SOUTHBRIDGE, 0, 0, 0, 4); /* Onboard */
+	pci_register_slot(0x0D, PCI_CARD_NORMAL,      1, 2, 3, 4); /* Slot 01 */
+	pci_register_slot(0x0E, PCI_CARD_NORMAL, 	  2, 3, 4, 1); /* Slot 02 */
+	pci_register_slot(0x0F, PCI_CARD_NORMAL, 	  3, 4, 1, 2); /* Slot 03 */
+    device_add(&i440bx_device);
+    device_add(&piix4e_device);
+	device_add(ics9xxx_get(ICS9150_08));
+	device_add_params(&pc87309_device, (void *) (PCX730X_AMI | PC87309_PC87309 | PCX730X_15C));
+    device_add(&amd_flash_am29f002t_device);
+	device_add(&compaq_security_device);
+    spd_register(SPD_TYPE_SDRAM, 0x7, 256);
+    return ret;
+}
+
+int
+machine_at_ap200_init(const machine_t *model)
+{
+    int ret;
+
+    ret = bios_load_linear("roms/machines/ap200/rom.bin",
+                           0x000c0000, 262144, 0);
+
+    if (bios_only || !ret)
+        return ret;
+
+    machine_at_common_init(model);
+
+    pci_init(PCI_CONFIG_TYPE_1);
+    pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 0, 0, 0, 0); /* Onboard */
+	pci_register_slot(0x01, PCI_CARD_AGPBRIDGE,   3, 4, 0, 0); /* Onboard */
+	pci_register_slot(0x14, PCI_CARD_SOUTHBRIDGE, 0, 0, 0, 4); /* Onboard */
+	pci_register_slot(0x0D, PCI_CARD_NORMAL,      1, 2, 3, 4); /* Slot 01 */
+	pci_register_slot(0x0E, PCI_CARD_NORMAL, 	  2, 3, 4, 1); /* Slot 02 */
+	pci_register_slot(0x0F, PCI_CARD_NORMAL, 	  3, 4, 1, 2); /* Slot 03 */
+    device_add(&i440bx_device);
+    device_add(&piix4e_device);
+	device_add(ics9xxx_get(ICS9150_08));
+	device_add_params(&pc87309_device, (void *) (PCX730X_AMI | PC87309_PC87309 | PCX730X_15C));
+    device_add(&amd_flash_am29f002t_device);
+	device_add(&compaq_security_device);
+    spd_register(SPD_TYPE_SDRAM, 0x3, 256);
+    return ret;
+}
+
+int
+machine_at_prosignia310_init(const machine_t *model)
+{
+    int ret;
+
+    ret = bios_load_linear("roms/machines/prosignia310/rom.bin",
+                           0x000c0000, 262144, 0);
+
+    if (bios_only || !ret)
+        return ret;
+
+    machine_at_common_init(model);
+
+    pci_init(PCI_CONFIG_TYPE_1);
+    pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 0, 0, 0, 0); /* Onboard */
+	pci_register_slot(0x01, PCI_CARD_AGPBRIDGE,   3, 4, 0, 0); /* Onboard */
+	pci_register_slot(0x14, PCI_CARD_SOUTHBRIDGE, 0, 0, 0, 4); /* Onboard */
+	pci_register_slot(0x0D, PCI_CARD_NORMAL,      1, 2, 3, 4); /* Slot 01 */
+	pci_register_slot(0x0E, PCI_CARD_NORMAL, 	  2, 3, 4, 1); /* Slot 02 */
+	pci_register_slot(0x0F, PCI_CARD_NORMAL, 	  3, 4, 1, 2); /* Slot 03 */
+    device_add(&i440bx_device);
+    device_add(&piix4e_device);
+	device_add(ics9xxx_get(ICS9150_08));
+	device_add_params(&pc87309_device, (void *) (PCX730X_AMI | PC87309_PC87309 | PCX730X_15C));
+    device_add(&amd_flash_am29f002t_device);
+	device_add(&compaq_security_device);
+    spd_register(SPD_TYPE_SDRAM, 0x03, 256);
+    return ret;
+}
+
+int
+machine_at_prosignia720_init(const machine_t *model)
+{
+    int ret;
+
+    ret = bios_load_linear("roms/machines/prosignia720/rom.bin",
+                           0x000c0000, 262144, 0);
+
+    if (bios_only || !ret)
+        return ret;
+
+    machine_at_common_init(model);
+
+    pci_init(PCI_CONFIG_TYPE_1);
+    pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 0, 0, 0, 0); /* Onboard */
+	pci_register_slot(0x01, PCI_CARD_AGPBRIDGE,   3, 4, 0, 0); /* Onboard */
+	pci_register_slot(0x14, PCI_CARD_SOUTHBRIDGE, 0, 0, 0, 4); /* Onboard */
+	pci_register_slot(0x0D, PCI_CARD_NORMAL,      1, 2, 3, 4); /* Slot 01 */
+	pci_register_slot(0x0E, PCI_CARD_NORMAL, 	  2, 3, 4, 1); /* Slot 02 */
+	pci_register_slot(0x0F, PCI_CARD_NORMAL, 	  3, 4, 1, 2); /* Slot 03 */
+	pci_register_slot(0x10, PCI_CARD_NORMAL, 	  4, 1, 2, 3); /* Slot 04 */
+    device_add(&i440bx_device);
+    device_add(&piix4e_device);
+	device_add(ics9xxx_get(ICS9150_08));
+	device_add_params(&pc87309_device, (void *) (PCX730X_AMI | PC87309_PC87309 | PCX730X_15C));
+    device_add(&amd_flash_am29f002t_device);
+	device_add(&compaq_security_device);
+    spd_register(SPD_TYPE_SDRAM, 0x03, 256);
+    return ret;
+}
+
+
+static const device_config_t pres5600_config[] = {
+    // clang-format off
+    {
+        .name           = "bios",
+        .description    = "BIOS Version",
+        .type           = CONFIG_BIOS,
+        .default_string = "pres5600_mar99",
+        .default_int    = 0,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = { { 0 } },
+        .bios           = {
+            {
+                .name          = "BIOS (03/19/99)",
+                .internal_name = "pres5600_mar99",
+                .bios_type     = BIOS_NORMAL,
+                .files_no      = 1,
+                .local         = 0,
+                .size          = 262144,
+                .files         = { "roms/machines/pres5600/pres5600_mar99.bin", "" }
+            },
+            {
+                .name          = "BIOS (05/28/99)",
+                .internal_name = "pres5600_may99",
+                .bios_type     = BIOS_NORMAL,
+                .files_no      = 1,
+                .local         = 0,
+                .size          = 262144,
+                .files         = { "roms/machines/pres5600/pres5600_may99.bin", "" }
+            },
+            { .files_no = 0 }
+        }
+    },
+    { .name = "", .description = "", .type = CONFIG_END }
+    // clang-format on
+};
+
+const device_t pres5600_device = {
+    .name          = "Compaq Presario 5600 series",
+    .internal_name = "pres5600_device",
+    .flags         = 0,
+    .local         = 0,
+    .init          = NULL,
+    .close         = NULL,
+    .reset         = NULL,
+    .available     = NULL,
+    .speed_changed = NULL,
+    .force_redraw  = NULL,
+    .config        = pres5600_config
+};
+
+int
+machine_at_pres5600_init(const machine_t *model)
+{
+    int         ret = 0;
+    const char *fn;
+
+    /* No ROMs available */
+    if (!device_available(model->device))
+        return ret;
+
+    device_context(model->device);
+    fn  = device_get_bios_file(machine_get_device(machine), device_get_config_bios("bios"), 0);
+    ret = bios_load_linear(fn, 0x000c0000, 262144, 0);
+    device_context_restore();
+
+    machine_at_common_init(model);
+
+    pci_init(PCI_CONFIG_TYPE_1);
+    pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 0, 0, 0, 0); /* Onboard */
+	pci_register_slot(0x01, PCI_CARD_AGPBRIDGE,   1, 0, 0, 0); /* Onboard */
+	pci_register_slot(0x14, PCI_CARD_SOUTHBRIDGE, 1, 0, 0, 4); /* Onboard */
+	pci_register_slot(0x03, PCI_CARD_NORMAL,      2, 3, 4, 1); /* Slot 01 */
+	pci_register_slot(0x04, PCI_CARD_NORMAL,      3, 4, 1, 2); /* Slot 02 */
+	pci_register_slot(0x05, PCI_CARD_NORMAL,      4, 3, 2, 1); /* Slot 03 */
+	pci_register_slot(0x06, PCI_CARD_NORMAL,      4, 3, 2, 1); /* Slot 04 */
+	pci_register_slot(0x12, PCI_CARD_SOUND,       4, 0, 0, 0); /* on-board ESS Maestro-2 */
+	pci_register_slot(0x13, PCI_CARD_NETWORK,     1, 0, 0, 0); /* Intel 21143 NIC */
+    device_add(&i440bx_device);
+    device_add(&piix4e_device);
+    device_add_params(&fdc37c67x_fix_device, (void *) (FDC37XXX2 | FDC37XXXX_370));
+    device_add(&amd_flash_29f020a_device);
+    spd_register(SPD_TYPE_SDRAM, 0x7, 256);
+	
+	video_reset(gfxcard[0]);
+	
+	if ((net_cards_conf[0].device_num == NET_INTERNAL) && machine_get_net_device(machine))
+        device_add(machine_get_net_device(machine));
+
+    return ret;
+}
+
+int
+machine_at_m003_init(const machine_t *model)
+{
+    int ret;
+
+    ret = bios_load_linear("roms/machines/m003/M003BP43.BIN",
+                           0x000c0000, 262144, 0);
+
+    if (bios_only || !ret)
+        return ret;
+
+    machine_at_common_init(model);
+
+    pci_init(PCI_CONFIG_TYPE_1);
+    pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 0, 0, 0, 0);
+    pci_register_slot(0x07, PCI_CARD_SOUTHBRIDGE, 0, 0, 0, 4);
+    pci_register_slot(0x09, PCI_CARD_NORMAL,      1, 2, 3, 4);
+    pci_register_slot(0x0A, PCI_CARD_NORMAL,      2, 3, 4, 1);
+    pci_register_slot(0x0B, PCI_CARD_NORMAL,      3, 4, 1, 2);
+	pci_register_slot(0x0C, PCI_CARD_NORMAL,      4, 1, 2, 3);
+	pci_register_slot(0x0D, PCI_CARD_NORMAL,      3, 0, 0, 0);
+    pci_register_slot(0x01, PCI_CARD_AGPBRIDGE,   1, 2, 3, 4);
+    device_add(&i440bx_device);
+    device_add(&piix4e_device);
+    device_add_params(machine_get_kbc_device(machine), (void *) model->kbc_params);
+	device_add(ics9xxx_get(ICS9150_08));
+    device_add(&it8671f_device);
+    device_add(&sst_flash_29ee020_device);
+    spd_register(SPD_TYPE_SDRAM, 0xF, 256);
+
+    return ret;
+}
+
+int
+machine_at_msmt3_init(const machine_t *model)
+{
+    int ret;
+
+    ret = bios_load_linear("roms/machines/msmt3/MSMT3SEG.BIN",
+                           0x000c0000, 262144, 0);
+
+    if (bios_only || !ret)
+        return ret;
+
+    machine_at_common_init(model);
+
+    pci_init(PCI_CONFIG_TYPE_1);
+    pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 1, 2, 3, 4);
+	pci_register_slot(0x01, PCI_CARD_AGPBRIDGE,   1, 2, 3, 4); /* Onboard */
+	pci_register_slot(0x07, PCI_CARD_SOUTHBRIDGE, 0, 0, 0, 4); /* Onboard */
+	pci_register_slot(0x09, PCI_CARD_NORMAL, 	  1, 2, 3, 4); /* Slot 01 */
+	pci_register_slot(0x0A, PCI_CARD_NORMAL, 	  2, 3, 4, 1); /* Slot 02 */
+	pci_register_slot(0x0B, PCI_CARD_NORMAL, 	  3, 4, 1, 2); /* Slot 03 */
+	pci_register_slot(0x0F, PCI_CARD_NORMAL, 	  2, 3, 4, 1); /* Slot 04 */
+	pci_register_slot(0x11, PCI_CARD_NORMAL, 	  3, 4, 0, 0); /* Slot 04 */
+	pci_register_slot(0x12, PCI_CARD_NORMAL, 	  2, 0, 0, 0); /* Slot 04 */
+	pci_register_slot(0x13, PCI_CARD_NORMAL, 	  2, 0, 0, 0); /* Slot 04 */
+	pci_register_slot(0x14, PCI_CARD_NORMAL, 	  0, 0, 0, 0); /* Slot 04 */
+	device_add(&i440bx_device);
+    device_add(&piix4e_device);
+    device_add_params(&fdc37c67x_device, (void *) (FDC37XXX2));
+    device_add(&intel_flash_bxt_device);
+    spd_register(SPD_TYPE_SDRAM, 0xF, 256);
+	
+    device_add(&lm78_device);      /* fans: Thermal, CPU, Chassis; temperature: unused */
+    device_add(&lm75_1_4a_device); /* temperature: CPU */
+
+    return ret;
+}
+
 static const device_config_t optiplexgx1_config[] = {
     // clang-format off
     {
@@ -2804,6 +4689,60 @@ static const device_config_t optiplexgx1_config[] = {
         .spinner        = { 0 },
         .selection      = { { 0 } },
         .bios           = {
+			{
+                .name          = "Phoenix ROM BIOS PLUS 1.10 - Revision A02",
+                .internal_name = "optiplexgx1_a02",
+                .bios_type     = BIOS_NORMAL,
+                .files_no      = 1,
+                .local         = 0,
+                .size          = 262144,
+                .files         = { "roms/machines/optiplexgx1/A02.ROM", "" }
+            },
+			{
+                .name          = "Phoenix ROM BIOS PLUS 1.10 - Revision A03",
+                .internal_name = "optiplexgx1_a03",
+                .bios_type     = BIOS_NORMAL,
+                .files_no      = 1,
+                .local         = 0,
+                .size          = 262144,
+                .files         = { "roms/machines/optiplexgx1/A03.ROM", "" }
+            },
+			{
+                .name          = "Phoenix ROM BIOS PLUS 1.10 - Revision A04",
+                .internal_name = "optiplexgx1_a04",
+                .bios_type     = BIOS_NORMAL,
+                .files_no      = 1,
+                .local         = 0,
+                .size          = 262144,
+                .files         = { "roms/machines/optiplexgx1/A04.ROM", "" }
+            },
+			{
+                .name          = "Phoenix ROM BIOS PLUS 1.10 - Revision A06",
+                .internal_name = "optiplexgx1_a06",
+                .bios_type     = BIOS_NORMAL,
+                .files_no      = 1,
+                .local         = 0,
+                .size          = 262144,
+                .files         = { "roms/machines/optiplexgx1/A06.ROM", "" }
+            },
+			{
+                .name          = "Phoenix ROM BIOS PLUS 1.10 - Revision A07",
+                .internal_name = "optiplexgx1_a07",
+                .bios_type     = BIOS_NORMAL,
+                .files_no      = 1,
+                .local         = 0,
+                .size          = 262144,
+                .files         = { "roms/machines/optiplexgx1/A07.ROM", "" }
+            },
+			{
+                .name          = "Phoenix ROM BIOS PLUS 1.10 - Revision A08",
+                .internal_name = "optiplexgx1_a08",
+                .bios_type     = BIOS_NORMAL,
+                .files_no      = 1,
+                .local         = 0,
+                .size          = 262144,
+                .files         = { "roms/machines/optiplexgx1/A08.ROM", "" }
+            },
             {
                 .name          = "Phoenix ROM BIOS PLUS 1.10 - Revision A09",
                 .internal_name = "optiplexgx1_a09",
@@ -2890,38 +4829,6 @@ machine_at_optiplexgx1_init(const machine_t *model)
 }
 
 int
-machine_at_vectrave6s8_init(const machine_t *model)
-{
-    int ret;
-
-    ret = bios_load_linear("roms/machines/vectrave6s8/HT0108.ROM",
-                           0x000c0000, 262144, 0);
-
-    if (bios_only || !ret)
-        return ret;
-
-    machine_at_common_init(model);
-
-    pci_init(PCI_CONFIG_TYPE_1);
-    pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 1, 2, 3, 4);
-    pci_register_slot(0x07, PCI_CARD_SOUTHBRIDGE, 1, 2, 3, 4);
-    pci_register_slot(0x08, PCI_CARD_NORMAL,      1, 2, 3, 4);
-    pci_register_slot(0x09, PCI_CARD_NORMAL,      2, 3, 4, 1);
-    pci_register_slot(0x0A, PCI_CARD_NORMAL,      3, 4, 1, 2);
-    pci_register_slot(0x0B, PCI_CARD_NORMAL,      4, 1, 2, 3);
-    pci_register_slot(0x0C, PCI_CARD_NORMAL,      1, 2, 3, 4);
-    pci_register_slot(0x01, PCI_CARD_AGPBRIDGE,   1, 2, 3, 4);
-
-    device_add(&i440bx_device);
-    device_add(&piix4e_device);
-    device_add_params(&pc87309_device, (void *) (PCX730X_PHOENIX_42 | PC87309_PC87309));
-    device_add(&intel_flash_bxt_device);
-    spd_register(SPD_TYPE_SDRAM, 0x7, 256);
-
-    return ret;
-}
-
-int
 machine_at_ergox365_init(const machine_t *model)
 {
     int ret;
@@ -2954,6 +4861,116 @@ machine_at_ergox365_init(const machine_t *model)
 
     if (sound_card_current[0] == SOUND_INTERNAL)
         device_add(machine_get_snd_device(machine));
+
+    return ret;
+}
+
+int
+machine_at_ergoprox365_init(const machine_t *model)
+{
+    int ret;
+
+    ret = bios_load_linear("roms/machines/ergoprox365/ergoprox365.rom",
+                           0x00080000, 524288, 0);
+
+    if (bios_only || !ret)
+        return ret;
+
+    machine_at_common_init(model);
+
+    pci_init(PCI_CONFIG_TYPE_1);
+    pci_register_slot(0x14, PCI_CARD_NORMAL,      1, 2, 3, 4);
+    pci_register_slot(0x12, PCI_CARD_NORMAL,      2, 3, 4, 1);
+    pci_register_slot(0x10, PCI_CARD_NORMAL,      3, 4, 1, 2);
+    pci_register_slot(0x01, PCI_CARD_AGPBRIDGE,   1, 2, 3, 4);
+    pci_register_slot(0x07, PCI_CARD_SOUTHBRIDGE, 1, 2, 3, 4);
+    pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 0, 0, 0, 0);
+    pci_register_slot(0x08, PCI_CARD_NETWORK,     3, 0, 0, 0);
+
+    device_add(&i440bx_device);
+    device_add(&piix4e_device);
+    device_add_params(&fdc37c67x_device, (void *) (FDC37XXX5 | FDC37XXXX_370));
+    device_add(&sst_flash_39sf040_device);
+    spd_register(SPD_TYPE_SDRAM, 0x7, 256);
+
+    if ((net_cards_conf[0].device_num == NET_INTERNAL) && machine_get_net_device(machine))
+        device_add(machine_get_net_device(machine));
+
+    if (sound_card_current[0] == SOUND_INTERNAL)
+        device_add(machine_get_snd_device(machine));
+
+    return ret;
+}
+
+int
+machine_at_ergoproxd_init(const machine_t *model)
+{
+    int ret;
+
+    ret = bios_load_linear("roms/machines/ergoproxd/M65V121.ROM",
+                           0x00080000, 524288, 0);
+
+    if (bios_only || !ret)
+        return ret;
+
+    machine_at_common_init(model);
+
+    pci_init(PCI_CONFIG_TYPE_1);
+    pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 0, 0, 0, 0); /* Onboard */
+	pci_register_slot(0x01, PCI_CARD_AGPBRIDGE,   1, 2, 3, 4); /* Onboard */
+	pci_register_slot(0x07, PCI_CARD_SOUTHBRIDGE, 0, 0, 0, 4); /* Onboard */
+	pci_register_slot(0x08, PCI_CARD_VIDEO,       3, 0, 0, 0); /* Onboard */
+	pci_register_slot(0x09, PCI_CARD_NETWORK,     4, 0, 0, 0); /* Onboard */
+	pci_register_slot(0x0E, PCI_CARD_NORMAL,      4, 1, 2, 3); /* Slot 04 */
+	pci_register_slot(0x10, PCI_CARD_NORMAL,      3, 4, 1, 2); /* Slot 03 */
+	pci_register_slot(0x12, PCI_CARD_NORMAL,      2, 3, 4, 1); /* Slot 02 */
+	pci_register_slot(0x14, PCI_CARD_NORMAL,      1, 2, 3, 4); /* Slot 01 */
+    device_add(&i440bx_device);
+    device_add(&piix4e_device);
+    device_add_params(&fdc37mx0x_device, (void *) (FDC37M70X | FDC37XXX7 | FDC37C93X_NO_NVR));
+    device_add(&micron_flash_x00_t_device);
+    spd_register(SPD_TYPE_SDRAM, 0xF, 256);
+    device_add(&w83781d_device);     /* fans: CPU, unused, unused; temperatures: unused, CPU, unused */
+    hwm_values.temperatures[0] = 0;  /* unused */
+    hwm_values.temperatures[1] += 4; /* CPU offset */
+    hwm_values.temperatures[2] = 0;  /* unused */
+    hwm_values.fans[1]         = 0;  /* unused */
+    hwm_values.fans[2]         = 0;  /* unused */
+
+    return ret;
+}
+
+int
+machine_at_kbi6130compaq_init(const machine_t *model)
+{
+    int ret;
+
+    ret = bios_load_linear("roms/machines/kbi6130compaq/mz4225.bin",
+                           0x000c0000, 262144, 0);
+
+    if (bios_only || !ret)
+        return ret;
+
+    machine_at_common_init(model);
+
+    pci_init(PCI_CONFIG_TYPE_1);
+    pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 1, 2, 3, 4);
+	pci_register_slot(0x01, PCI_CARD_AGPBRIDGE,   1, 2, 3, 4); /* Onboard */
+	pci_register_slot(0x07, PCI_CARD_SOUTHBRIDGE, 0, 0, 0, 4); /* Onboard */
+	pci_register_slot(0x08, PCI_CARD_NORMAL, 	  1, 2, 3, 4); /* Slot 01 */
+	pci_register_slot(0x09, PCI_CARD_NORMAL, 	  2, 3, 4, 1); /* Slot 02 */
+	pci_register_slot(0x0A, PCI_CARD_NORMAL, 	  3, 4, 1, 2); /* Slot 03 */
+	pci_register_slot(0x0B, PCI_CARD_SOUND, 	  4, 1, 2, 3); /* Slot 04 */
+	device_add(&i440bx_device);
+    device_add(&piix4e_device);
+    device_add_params(&w83977_device, (void *) (W83977EF | W83977_AMI | W83977_NO_NVR));
+    device_add(&intel_flash_bxt_device);
+    spd_register(SPD_TYPE_SDRAM, 0xF, 256);
+	
+	if (sound_card_current[0] == SOUND_INTERNAL)
+        device_add(&es1371_onboard_device);
+	
+    device_add(&w83782d_device);     /* fans: CPU, unused, unused; temperatures: unused, CPU, unused */
 
     return ret;
 }
@@ -3163,6 +5180,99 @@ machine_at_pavilion85xx_init(const machine_t *model)
     device_add(&w83781d_device);     /* fans: Chassis, CPU, Power; temperatures: MB, unused, CPU */
     hwm_values.temperatures[1] = 0;  /* unused */
     hwm_values.temperatures[2] -= 3; /* CPU offset */
+
+    return ret;
+}
+
+static const device_config_t vb609_config[] = {
+    // clang-format off
+    {
+        .name           = "bios",
+        .description    = "BIOS Version",
+        .type           = CONFIG_BIOS,
+        .default_string = "ve6se8",
+        .default_int    = 0,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = { { 0 } },
+        .bios           = {
+            {
+                .name          = "HP Vectra VE 6/xxx Series 8",
+                .internal_name = "ve6se8",
+                .bios_type     = BIOS_NORMAL,
+                .files_no      = 1,
+                .local         = 0,
+                .size          = 262144,
+                .files         = { "roms/machines/vb609/HT0108.ROM", "" }
+            },
+            {
+                .name          = "HP NetVectra N30",
+                .internal_name = "netvectra_n30",
+                .bios_type     = BIOS_NORMAL,
+                .files_no      = 1,
+                .local         = 0,
+                .size          = 262144,
+                .files         = { "roms/machines/vb609/IB3205.ROM", "" }
+            },
+            { .files_no = 0 }
+        }
+    },
+    { .name = "", .description = "", .type = CONFIG_END }
+    // clang-format on
+};
+
+const device_t vb609_device = {
+    .name          = "FIC VB-609",
+    .internal_name = "vb609_device",
+    .flags         = 0,
+    .local         = 0,
+    .init          = NULL,
+    .close         = NULL,
+    .reset         = NULL,
+    .available     = NULL,
+    .speed_changed = NULL,
+    .force_redraw  = NULL,
+    .config        = vb609_config
+};
+
+int
+machine_at_vb609_init(const machine_t *model)
+{
+    int         ret = 0;
+    const char *fn;
+
+    /* No ROMs available */
+    if (!device_available(model->device))
+        return ret;
+
+    device_context(model->device);
+    fn  = device_get_bios_file(machine_get_device(machine), device_get_config_bios("bios"), 0);
+    ret = bios_load_linear(fn, 0x000c0000, 262144, 0);
+    device_context_restore();
+
+    machine_at_common_init(model);
+
+    pci_init(PCI_CONFIG_TYPE_1);
+    pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 0, 0, 0, 0);
+    pci_register_slot(0x07, PCI_CARD_SOUTHBRIDGE, 1, 2, 3, 4);
+    pci_register_slot(0x08, PCI_CARD_NORMAL,      1, 2, 3, 4);
+    pci_register_slot(0x09, PCI_CARD_NORMAL,      2, 3, 4, 1);
+    pci_register_slot(0x0A, PCI_CARD_NORMAL,      3, 4, 1, 2);
+    pci_register_slot(0x0B, PCI_CARD_NORMAL,      4, 1, 2, 3);
+	pci_register_slot(0x0C, PCI_CARD_NORMAL,      1, 2, 3, 4);
+    pci_register_slot(0x01, PCI_CARD_AGPBRIDGE,   1, 2, 0, 0);
+
+    device_add(&i440bx_device);
+    device_add(&piix4e_device);
+    device_add_params(&pc87309_device, (void *) (PCX730X_PHOENIX_42 | PC87309_PC87309));
+    device_add(&sst_flash_29ee020_device);
+    spd_register(SPD_TYPE_SDRAM, 0xF, 256);
+    device_add(&w83781d_device);     /* fans: CPU, unused, unused; temperatures: unused, CPU, unused */
+    hwm_values.temperatures[0] = 0;  /* unused */
+    hwm_values.temperatures[1] += 4; /* CPU offset */
+    hwm_values.temperatures[2] = 0;  /* unused */
+    hwm_values.fans[1]         = 0;  /* unused */
+    hwm_values.fans[2]         = 0;  /* unused */
 
     return ret;
 }
@@ -3701,6 +5811,107 @@ const device_t p6sba_device = {
 };
 
 int
+machine_at_fscreferenz_init(const machine_t *model)
+{
+    int ret;
+
+    ret = bios_load_linear("roms/machines/fscreferenz/referenz.bin",
+                           0x000c0000, 262144, 0);
+
+    if (bios_only || !ret)
+        return ret;
+
+    machine_at_common_init(model);
+
+    pci_init(PCI_CONFIG_TYPE_1);
+    pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 0, 0, 0, 0);
+    pci_register_slot(0x07, PCI_CARD_SOUTHBRIDGE, 1, 2, 3, 4);
+    pci_register_slot(0x0F, PCI_CARD_NORMAL,      1, 2, 3, 4);
+    pci_register_slot(0x10, PCI_CARD_NORMAL,      2, 3, 4, 1);
+    pci_register_slot(0x12, PCI_CARD_NORMAL,      3, 4, 1, 2);
+    pci_register_slot(0x14, PCI_CARD_NORMAL,      3, 4, 1, 2);
+    pci_register_slot(0x0E, PCI_CARD_NORMAL,      1, 2, 3, 4);
+    pci_register_slot(0x01, PCI_CARD_AGPBRIDGE,   1, 2, 3, 4);
+    device_add(&i440bx_device);
+    device_add(&piix4e_device);
+    device_add_params(&w83977_device, (void *) (W83977TF | W83977_AMI | W83977_NO_NVR));
+    device_add(&intel_flash_bxt_device);
+    spd_register(SPD_TYPE_SDRAM, 0x7, 256);
+
+    return ret;
+}
+
+int
+machine_at_hpbrio845xx_init(const machine_t *model)
+{
+    int ret;
+
+    ret = bios_load_linear("roms/machines/hpbrio845xx/qhv0501.rom",
+                           0x000c0000, 262144, 0);
+
+    if (bios_only || !ret)
+        return ret;
+
+    machine_at_common_init(model);
+
+    pci_init(PCI_CONFIG_TYPE_1);
+    pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 1, 2, 3, 4);
+	pci_register_slot(0x01, PCI_CARD_AGPBRIDGE,   1, 2, 3, 4); /* Onboard */
+	pci_register_slot(0x07, PCI_CARD_SOUTHBRIDGE, 0, 0, 0, 4); /* Onboard */
+	pci_register_slot(0x09, PCI_CARD_NORMAL, 	  4, 1, 2, 3); /* Slot 01 */
+	pci_register_slot(0x0A, PCI_CARD_NORMAL, 	  3, 4, 1, 2); /* Slot 02 */
+	pci_register_slot(0x0B, PCI_CARD_NORMAL, 	  2, 3, 4, 1); /* Slot 03 */
+	pci_register_slot(0x0C, PCI_CARD_NORMAL, 	  1, 2, 3, 4); /* Slot 04 */
+	device_add(&i440bx_device);
+    device_add(&piix4e_device);
+    device_add_params(&pc87309_device, (void *) (PCX730X_PHOENIX_42 | PC87309_PC87309));
+    device_add(&winbond_flash_w29c020_device);
+    spd_register(SPD_TYPE_SDRAM, 0xF, 256);
+	
+    device_add(&lm78_al440lx_device); /* Probably NOT the correct HWM, but it works! */
+    device_add(ics9xxx_get(ICS9250_08));
+
+    return ret;
+}
+
+int
+machine_at_idotexplora_init(const machine_t *model)
+{
+    int ret;
+
+    ret = bios_load_linear("roms/machines/idotexplora/65005E.bin",
+                           0x000c0000, 262144, 0);
+
+    if (bios_only || !ret)
+        return ret;
+
+    machine_at_common_init(model);
+
+    pci_init(PCI_CONFIG_TYPE_1);
+    pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 1, 2, 3, 4);
+	pci_register_slot(0x01, PCI_CARD_AGPBRIDGE,   1, 2, 3, 4); /* Onboard */
+	pci_register_slot(0x07, PCI_CARD_SOUTHBRIDGE, 0, 0, 0, 4); /* Onboard */
+	pci_register_slot(0x09, PCI_CARD_NORMAL, 	  1, 2, 3, 4); /* Slot 01 */
+	pci_register_slot(0x0F, PCI_CARD_NORMAL, 	  1, 2, 3, 4); /* Slot 02 */
+	pci_register_slot(0x10, PCI_CARD_NORMAL, 	  2, 3, 4, 1); /* Slot 03 */
+	pci_register_slot(0x12, PCI_CARD_SOUND, 	  3, 4, 1, 2); /* Slot 04 */
+	device_add(&i440bx_device);
+    device_add(&piix4e_device);
+    device_add_params(machine_get_kbc_device(machine), (void *) model->kbc_params);
+    device_add(&it8671f_device);
+    device_add(&winbond_flash_w29c020_device);
+    spd_register(SPD_TYPE_SDRAM, 0xF, 256);
+	
+    device_add(&lm78_device);
+    hwm_values.voltages[1]     = 1500; /* IN1 (unknown purpose, assumed Vtt) */
+    hwm_values.fans[1]         = 3500;    /* unused */
+    hwm_values.fans[2]         = 3300;    /* unused */
+    hwm_values.temperatures[1] += 4; /* CPU offset */
+
+    return ret;
+}
+
+int
 machine_at_p6sba_init(const machine_t *model)
 {
     int         ret = 0;
@@ -3790,6 +6001,251 @@ const device_t s1846_device = {
     .force_redraw  = NULL,
     .config        = s1846_config
 };
+
+int
+machine_at_d1064_init(const machine_t *model)
+{
+    int ret;
+
+    ret = bios_load_linear("roms/machines/d1064/omf.bin",
+                           0x000c0000, 262144, 0);
+
+    if (bios_only || !ret)
+        return ret;
+
+    machine_at_common_init(model);
+
+    pci_init(PCI_CONFIG_TYPE_1);
+    pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 0, 0, 0, 0); /* Onboard */
+	pci_register_slot(0x01, PCI_CARD_AGPBRIDGE,   1, 2, 3, 4); /* Onboard */
+	pci_register_slot(0x07, PCI_CARD_SOUTHBRIDGE, 0, 0, 0, 4); /* Onboard */
+	pci_register_slot(0x0C, PCI_CARD_NORMAL,      1, 2, 3, 4); /* Onboard */
+	pci_register_slot(0x0D, PCI_CARD_NORMAL,      2, 3, 4, 1); /* Onboard */
+	pci_register_slot(0x0E, PCI_CARD_NORMAL,      3, 4, 1, 2); /* Slot 04 */
+	pci_register_slot(0x0F, PCI_CARD_NORMAL,      4, 1, 2, 3); /* Slot 03 */
+	pci_register_slot(0x10, PCI_CARD_NORMAL,      1, 2, 3, 4); /* Slot 02 */
+    device_add(&i440bx_device);
+    device_add(&piix4e_device);
+    device_add_params(&fdc37mx0x_device, (void *) (FDC37B80X | FDC37XXX7 | FDC37C93X_NO_NVR | FDC37XXXX_370));
+    device_add(&amd_flash_29f002nbt_device);
+    spd_register(SPD_TYPE_SDRAM, 0x70, 256);
+    device_add(&w83781d_device);     /* fans: CPU, unused, unused; temperatures: unused, CPU, unused */
+    hwm_values.temperatures[0] = 0;  /* unused */
+    hwm_values.temperatures[1] += 4; /* CPU offset */
+    hwm_values.temperatures[2] = 0;  /* unused */
+    hwm_values.fans[1]         = 0;  /* unused */
+    hwm_values.fans[2]         = 0;  /* unused */
+
+    return ret;
+}
+
+int
+machine_at_d1161_init(const machine_t *model)
+
+{
+    int ret = 0;
+    const char* fn;
+
+    /* No ROMs available */
+    if (!device_available(model->device))
+        return ret;
+
+    device_context(model->device);
+    fn = device_get_bios_file(machine_get_device(machine), device_get_config_bios("bios_versions"), 0);
+    ret = bios_load_linear(fn, 0x000c0000, 262144, 0);
+    device_context_restore();
+	
+	machine_at_common_init(model);
+
+    pci_init(PCI_CONFIG_TYPE_1);
+    pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 0, 0, 0, 0); /* Onboard */
+	pci_register_slot(0x01, PCI_CARD_AGPBRIDGE,   1, 2, 0, 0); /* Onboard */
+	pci_register_slot(0x07, PCI_CARD_SOUTHBRIDGE, 0, 0, 0, 0); /* Onboard */
+	pci_register_slot(0x10, PCI_CARD_NORMAL,      1, 2, 3, 4); /* Slot 01 */
+	pci_register_slot(0x11, PCI_CARD_NORMAL,      2, 3, 4, 1); /* Slot 02 */
+	pci_register_slot(0x12, PCI_CARD_NORMAL,      3, 4, 1, 2); /* Slot 03 */
+	pci_register_slot(0x13, PCI_CARD_NORMAL,      4, 1, 2, 3); /* Slot 04 */
+	pci_register_slot(0x14, PCI_CARD_NORMAL,      1, 2, 3, 4); /* Slot 05 */
+    device_add(&i440bx_device);
+    device_add(&piix4e_device);
+    device_add_params(&pc87309_device, (void *) (PCX730X_AMI | PC87309_PC87309));
+	device_add(ics9xxx_get(ICS9248_39));
+    device_add(&sst_flash_29ee020_device);
+    {
+        /* Ein-Prozessor-Verdrahtung wie bei der S2DGE (angenommen, nicht fuer dieses Board belegt). */
+        static const ioapic_legacy_irq_routing_t irq_routing = {
+            .irq_to_intin  = IOAPIC_LEGACY_IRQ_ROUTE_ISA,
+            .pirq_to_intin = IOAPIC_PIRQ_ROUTE_82093AA
+        };
+        void *ioapic = device_add_params(&ioapic_validated_up_device,
+                                         (void *) IOAPIC_TOPOLOGY_UP_APIC_DEFAULT);
+
+        ioapic_set_legacy_irq_routing(ioapic, &irq_routing);
+    }
+	spd_register(SPD_TYPE_SDRAM, 0xF, 256);
+	device_add(&lm78_device);
+	device_add(&w83781d_device);
+    hwm_values.voltages[1]     = 1500; /* IN1 (unknown purpose, assumed Vtt) */
+    hwm_values.fans[1]         = 3500;    /* unused */
+    hwm_values.fans[3]         = 3300;    /* unused */
+    hwm_values.temperatures[0] -= 1;  /* unused */
+	hwm_values.temperatures[1] -= 2;  /* unused */
+    hwm_values.temperatures[2] -= 3; /* CPU offset */
+	hwm_values.temperatures[3] -= 4;  /* unused */
+
+    return ret;
+}
+
+
+static const device_config_t d1161_config[] = {
+    // clang-format off
+    {
+        .name = "bios_versions",
+        .description = "BIOS Versions",
+        .type = CONFIG_BIOS,
+        .default_string = "d1161",
+        .default_int = 0,
+        .file_filter = "",
+        .spinner = { 0 }, /*W1*/
+        .bios = {
+            { .name = "Version 1.16a Rev. 1.01.1161 (05/04/1999)", .internal_name = "d1161", .bios_type = BIOS_NORMAL,
+              .files_no = 1, .local = 0, .size = 262144, .files = { "roms/machines/d1161/amiboot.rom", "" } },
+            { .name = "Version 2.00.00 Rev. 2.10.1161 (12/23/1999)", .internal_name = "d1161_dec99", .bios_type = BIOS_NORMAL,
+              .files_no = 1, .local = 0, .size = 262144, .files = { "roms/machines/d1161/amiboot_dec99.rom", "" } },
+            { .name = "Version 2.00.01 Rev. 2.20.1161 (03/24/2000)", .internal_name = "d1161_mar00", .bios_type = BIOS_NORMAL,
+              .files_no = 1, .local = 0, .size = 262144, .files = { "roms/machines/d1161/amiboot_mar00.rom", "" } },
+			{ .name = "Version 2.00.03 Rev. 2.30.1161 (08/11/2000)", .internal_name = "d1161_aug00", .bios_type = BIOS_NORMAL,
+              .files_no = 1, .local = 0, .size = 262144, .files = { "roms/machines/d1161/amiboot_aug00.rom", "" } },		  
+            
+        },
+    },
+    { .name = "", .description = "", .type = CONFIG_END }
+    // clang-format on
+};
+
+
+
+const device_t d1161_device = {
+    .name          = "Siemens Celsius 620 (Tyan S1832DL OEM)",
+    .internal_name = "d1161",
+    .flags         = 0,
+    .local         = 0,
+    .init          = NULL,
+    .close         = NULL,
+    .reset         = NULL,
+    .available     = NULL,
+    .speed_changed = NULL,
+    .force_redraw  = NULL,
+    .config        = d1161_config
+};
+
+int
+machine_at_pcvl_init(const machine_t *model)
+{
+    int ret;
+
+    ret = bios_load_linear("roms/machines/pcvl/bios.bin",
+                           0x000c0000, 262144, 0);
+
+    if (bios_only || !ret)
+        return ret;
+
+    machine_at_common_init(model);
+
+    pci_init(PCI_CONFIG_TYPE_1);
+    pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 0, 0, 0, 0);
+	pci_register_slot(0x01, PCI_CARD_AGPBRIDGE,   1, 2, 3, 4);
+	pci_register_slot(0x03, PCI_CARD_NORMAL,      2, 3, 4, 1);
+	pci_register_slot(0x05, PCI_CARD_NORMAL,      4, 1, 2, 3);
+	pci_register_slot(0x06, PCI_CARD_NORMAL,      3, 4, 1, 2);
+    pci_register_slot(0x07, PCI_CARD_SOUTHBRIDGE, 1, 2, 3, 4);
+	pci_register_slot(0x08, PCI_CARD_NORMAL,      1, 2, 3, 4);
+	pci_register_slot(0x0A, PCI_CARD_NORMAL,      3, 4, 1, 2);
+	pci_register_slot(0x0B, PCI_CARD_NORMAL,      2, 3, 4, 1);
+    device_add(&i440bx_device);
+    device_add(&piix4e_device);
+    device_add_params(&w83977_device, (void *) (W83977TF | W83977_AMI | W83977_NO_NVR));
+    device_add(&sst_flash_39sf020_device);
+    spd_register(SPD_TYPE_SDRAM, 0xF, 256);
+    device_add(&w83782d_device);     /* fans: CPU, unused, unused; temperatures: unused, CPU, unused */
+
+    return ret;
+}
+
+int
+machine_at_phantom_init(const machine_t *model)
+{
+    int ret;
+
+    ret = bios_load_linear("roms/machines/phantom/164309SW.BIN",
+                           0x000c0000, 262144, 0);
+
+    if (bios_only || !ret)
+        return ret;
+
+    machine_at_common_init(model);
+
+    pci_init(PCI_CONFIG_TYPE_1);
+    pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 0, 0, 0, 0);
+    pci_register_slot(0x07, PCI_CARD_SOUTHBRIDGE, 0, 0, 0, 4);
+    pci_register_slot(0x06, PCI_CARD_NORMAL,      3, 0, 0, 0); /* Video? */
+    pci_register_slot(0x0E, PCI_CARD_NORMAL,      4, 1, 2, 3); /* Slot 04 */
+    pci_register_slot(0x10, PCI_CARD_NORMAL,      3, 4, 1, 2); /* Slot 03 */
+    pci_register_slot(0x12, PCI_CARD_NORMAL,      2, 3, 4, 1); /* Slot 02 */
+	pci_register_slot(0x14, PCI_CARD_NORMAL,      1, 2, 3, 4); /* Slot 01 */
+    pci_register_slot(0x01, PCI_CARD_AGPBRIDGE,   0, 0, 0, 0);
+    device_add(&i440bx_device);
+    device_add(&piix4e_device);
+	device_add_params(&fdc37c67x_device, (void *) (FDC37XXX2 | FDC37XXXX_370));
+	device_add(ics9xxx_get(ICS9248_39));
+    device_add(&intel_flash_bxt_device);
+    spd_register(SPD_TYPE_SDRAM, 0x7, 256);
+	device_add(&lm78_device);
+    hwm_values.voltages[1]     = 1500; /* IN1 (unknown purpose, assumed Vtt) */
+    hwm_values.fans[1]         = 3500;    /* unused */
+    hwm_values.fans[2]         = 3300;    /* unused */
+    hwm_values.temperatures[1] += 4; /* CPU offset */
+    return ret;
+}
+
+int
+machine_at_s1833d_init(const machine_t *model)
+{
+    int ret;
+
+    ret = bios_load_linear("roms/machines/s1833d/0AANG025.ROM",
+                           0x000c0000, 262144, 0);
+
+    if (bios_only || !ret)
+        return ret;
+
+    machine_at_common_init(model);
+
+    pci_init(PCI_CONFIG_TYPE_1);
+    pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 0, 0, 0, 0);
+    pci_register_slot(0x07, PCI_CARD_SOUTHBRIDGE, 0, 0, 0, 4);
+    pci_register_slot(0x10, PCI_CARD_NORMAL,      1, 2, 3, 4);
+    pci_register_slot(0x11, PCI_CARD_NORMAL,      2, 3, 4, 1);
+    pci_register_slot(0x12, PCI_CARD_NORMAL,      3, 4, 1, 2);
+    pci_register_slot(0x13, PCI_CARD_NORMAL,      4, 1, 2, 3);
+    pci_register_slot(0x14, PCI_CARD_NORMAL,      1, 2, 3, 4);
+    pci_register_slot(0x01, PCI_CARD_AGPBRIDGE,   1, 2, 0, 0);
+    device_add(&i440bx_device);
+    device_add(&piix4e_device);
+    device_add_params(&pc87309_device, (void *) (PCX730X_AMI | PC87309_PC87309));
+	device_add(ics9xxx_get(ICS9248_39));
+    device_add(&sst_flash_29ee020_device);
+	device_add(&ioapic_device);
+    spd_register(SPD_TYPE_SDRAM, 0x7, 256);
+	device_add(&lm75_1_4a_device);
+	device_add(&lm75_1_4a_device);
+	device_add(&lm78_device);
+    hwm_values.voltages[1]     = 1500; /* IN1 (unknown purpose, assumed Vtt) */
+    hwm_values.fans[1]         = 3500;    /* unused */
+    hwm_values.fans[2]         = 3300;    /* unused */
+    hwm_values.temperatures[1] += 4; /* CPU offset */
+    return ret;
+}
 
 int
 machine_at_s1846_init(const machine_t *model)
@@ -3893,6 +6349,43 @@ const device_t vei8_device = {
     .config        = vei8_config
 };
 
+int
+machine_at_tp90_init(const machine_t *model)
+{
+    int ret;
+
+    ret = bios_load_linear("roms/machines/tp90/1846TP90.BIN",
+                           0x000c0000, 262144, 0);
+
+    if (bios_only || !ret)
+        return ret;
+
+    machine_at_common_init(model);
+
+    pci_init(PCI_CONFIG_TYPE_1);
+    pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 0, 0, 0, 0);
+    pci_register_slot(0x07, PCI_CARD_SOUTHBRIDGE, 1, 2, 3, 4);
+    pci_register_slot(0x0F, PCI_CARD_SOUND,       1, 0, 0, 0);
+    pci_register_slot(0x10, PCI_CARD_NORMAL,      1, 2, 3, 4);
+    pci_register_slot(0x11, PCI_CARD_NORMAL,      2, 3, 4, 1);
+    pci_register_slot(0x12, PCI_CARD_NORMAL,      3, 4, 1, 2);
+    pci_register_slot(0x13, PCI_CARD_NORMAL,      4, 1, 2, 3);
+    pci_register_slot(0x14, PCI_CARD_NORMAL,      1, 2, 3, 4);
+    pci_register_slot(0x01, PCI_CARD_AGPBRIDGE,   1, 2, 3, 4);
+    device_add(&i440bx_device);
+    device_add(&piix4e_device);
+    device_add_params(&pc87309_device, (void *) (PCX730X_AMI | PC87309_PC87309));
+    device_add(&intel_flash_bxt_device);
+    spd_register(SPD_TYPE_SDRAM, 0x7, 256);
+
+    if (sound_card_current[0] == SOUND_INTERNAL) {
+        device_add(machine_get_snd_device(machine));
+        device_add(&ct1297_device); /* no good pictures, but the marking looks like CT1297 from a distance */
+    }
+
+    return ret;
+}
+
 /* i440ZX */
 int
 machine_at_vei8_init(const machine_t *model)
@@ -3928,6 +6421,208 @@ machine_at_vei8_init(const machine_t *model)
     return ret;
 }
 
+int
+machine_at_ergoproet_init(const machine_t *model)
+{
+    int ret;
+
+    ret = bios_load_linear("roms/machines/ergoproet/6zma_13m.BIN",
+                           0x000c0000, 262144, 0);
+
+    if (bios_only || !ret)
+        return ret;
+
+    machine_at_common_init(model);
+
+    pci_init(PCI_CONFIG_TYPE_1);
+	pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 1, 2, 3, 4);
+	pci_register_slot(0x01, PCI_CARD_AGPBRIDGE,	  1, 2, 3, 4); /* Onboard */
+	pci_register_slot(0x07, PCI_CARD_SOUTHBRIDGE, 1, 2, 3, 4); /* Onboard */
+	pci_register_slot(0x0E, PCI_CARD_NORMAL, 	  1, 2, 3, 4); /* Slot 01 */
+	pci_register_slot(0x10, PCI_CARD_NORMAL, 	  2, 3, 4, 1); /* Slot 02 */
+	pci_register_slot(0x12, PCI_CARD_NORMAL, 	  3, 4, 1, 2); /* Slot 03 */
+	pci_register_slot(0x14, PCI_CARD_SOUND,       3, 4, 1, 2); /* Slot 04 */
+    device_add(&i440zx_device);
+    device_add(&piix4e_device);
+    device_add_params(&w83977_device, (void *) (W83977EF | W83977_AMI | W83977_NO_NVR));
+    device_add(&sst_flash_29ee020_device);
+    spd_register(SPD_TYPE_SDRAM, 0x3, 512);
+	
+	
+    if (sound_card_current[0] == SOUND_INTERNAL)
+        device_add(&es1373_onboard_device);
+	
+    return ret;
+}
+
+int
+machine_at_med9901_init(const machine_t *model)
+{
+    int ret;
+
+    ret = bios_load_linear("roms/machines/med9901/med9901.BIN",
+                           0x000c0000, 262144, 0);
+
+    if (bios_only || !ret)
+        return ret;
+
+    machine_at_common_init(model);
+
+    pci_init(PCI_CONFIG_TYPE_1);
+	pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 1, 2, 3, 4);
+	pci_register_slot(0x01, PCI_CARD_AGPBRIDGE,	  1, 2, 3, 4); /* Onboard */
+	pci_register_slot(0x07, PCI_CARD_SOUTHBRIDGE, 1, 2, 3, 4); /* Onboard */
+	pci_register_slot(0x0E, PCI_CARD_NORMAL, 	  1, 2, 3, 4); /* Slot 01 */
+	pci_register_slot(0x10, PCI_CARD_NORMAL, 	  2, 3, 4, 1); /* Slot 02 */
+	pci_register_slot(0x12, PCI_CARD_NORMAL, 	  3, 4, 1, 2); /* Slot 03 */
+	pci_register_slot(0x14, PCI_CARD_SOUND,       3, 4, 1, 2); /* Slot 04 */
+    device_add(&i440zx_device);
+    device_add(&piix4e_device);
+    device_add_params(&w83977_device, (void *) (W83977EF | W83977_AMI | W83977_NO_NVR));
+    device_add(&intel_flash_bxt_device);
+    spd_register(SPD_TYPE_SDRAM, 0x3, 512);
+	
+	
+    if (sound_card_current[0] == SOUND_INTERNAL)
+        device_add(&es1373_onboard_device);
+	
+    return ret;
+}
+
+int
+machine_at_d1115_init(const machine_t *model)
+{
+    int ret;
+
+    ret = bios_load_linear("roms/machines/d1115/omf.bin",
+                           0x000c0000, 262144, 0);
+
+    if (bios_only || !ret)
+        return ret;
+
+    machine_at_common_init(model);
+
+    pci_init(PCI_CONFIG_TYPE_1);
+    pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 0, 0, 0, 0); /* Onboard */
+	pci_register_slot(0x01, PCI_CARD_AGPBRIDGE,   1, 2, 3, 4); /* Onboard */
+	pci_register_slot(0x07, PCI_CARD_SOUTHBRIDGE, 0, 0, 0, 4); /* Onboard */
+	pci_register_slot(0x0A, PCI_CARD_NORMAL,      1, 2, 3, 4); /* Onboard */
+	pci_register_slot(0x0C, PCI_CARD_NORMAL,      2, 3, 4, 1); /* Onboard */
+	pci_register_slot(0x0E, PCI_CARD_NORMAL,      3, 4, 1, 2); /* Slot 04 */
+    device_add(&i440zx_device);
+    device_add(&piix4e_device);
+    device_add_params(&fdc37mx0x_device, (void *) (FDC37B80X | FDC37XXX7 | FDC37C93X_NO_NVR | FDC37XXXX_370));
+    device_add(&amd_flash_29f002nbt_device);
+    spd_register(SPD_TYPE_SDRAM, 0x70, 256);
+    return ret;
+}
+
+int
+machine_at_d1156_init(const machine_t *model)
+{
+    int ret;
+
+    ret = bios_load_linear("roms/machines/d1156/omf.bin",
+                           0x000c0000, 262144, 0);
+
+    if (bios_only || !ret)
+        return ret;
+
+    machine_at_common_init(model);
+
+    pci_init(PCI_CONFIG_TYPE_1);
+    pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 0, 0, 0, 0); /* Onboard */
+	pci_register_slot(0x01, PCI_CARD_AGPBRIDGE,   1, 2, 3, 4); /* Onboard */
+	pci_register_slot(0x07, PCI_CARD_SOUTHBRIDGE, 0, 0, 0, 4); /* Onboard */
+	pci_register_slot(0x0C, PCI_CARD_NORMAL,      1, 2, 3, 4); /* Onboard */
+	pci_register_slot(0x0D, PCI_CARD_NORMAL,      2, 3, 4, 1); /* Onboard */
+	pci_register_slot(0x0E, PCI_CARD_NORMAL,      3, 4, 1, 2); /* Slot 04 */
+	pci_register_slot(0x0F, PCI_CARD_NORMAL,      4, 1, 2, 3); /* Slot 03 */
+	pci_register_slot(0x10, PCI_CARD_NORMAL,      1, 2, 3, 4); /* Slot 02 */
+    device_add(&i440zx_device);
+    device_add(&piix4e_device);
+    device_add_params(&fdc37mx0x_device, (void *) (FDC37B80X | FDC37XXX7 | FDC37C93X_NO_NVR | FDC37XXXX_370));
+    device_add(&amd_flash_29f002nbt_device);
+    spd_register(SPD_TYPE_SDRAM, 0x70, 256);
+    return ret;
+}
+
+int
+machine_at_hn440zx_init(const machine_t *model)
+{
+    int ret;
+
+    ret = bios_load_linear("roms/machines/hn440zx/164845sw.BIN",
+                           0x000c0000, 262144, 0);
+
+    if (bios_only || !ret)
+        return ret;
+
+    machine_at_common_init(model);
+
+    pci_init(PCI_CONFIG_TYPE_1);
+	pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 0, 0, 0, 0);
+	pci_register_slot(0x07, PCI_CARD_SOUTHBRIDGE, 1, 2, 3, 4);
+	pci_register_slot(0x01, PCI_CARD_AGPBRIDGE,	  1, 2, 3, 4);
+	pci_register_slot(0x06, PCI_CARD_NORMAL, 	  3, 0, 0, 0); /* probably ESS Solo-1 */
+	pci_register_slot(0x0E, PCI_CARD_NORMAL, 	  4, 1, 2, 3); /* Slot 01 */
+	pci_register_slot(0x10, PCI_CARD_NORMAL, 	  3, 4, 1, 2); /* Slot 02 */
+	pci_register_slot(0x12, PCI_CARD_NORMAL, 	  2, 3, 4, 1); /* Slot 03 */
+	pci_register_slot(0x14, PCI_CARD_NORMAL,      1, 2, 3, 4); /* Slot 04 */
+    device_add(&i440zx_device);
+    device_add(&piix4e_device);
+    device_add_params(&fdc37c67x_device, (void *) (FDC37XXX7 | FDC37XXXX_370));
+    device_add(&intel_flash_bxt_device);
+    spd_register(SPD_TYPE_SDRAM, 0x7, 256);
+	device_add(&w83781d_device);
+    hwm_values.voltages[1]     = 1500; /* IN1 (unknown purpose, assumed Vtt) */
+    hwm_values.fans[1]         = 3500;    /* unused */
+    hwm_values.fans[3]         = 3300;    /* unused */
+    hwm_values.temperatures[0] -= 0;  /* unused */
+    hwm_values.temperatures[2] -= 3; /* CPU offset */
+	
+	
+    return ret;
+}
+
+int
+machine_at_in440_init(const machine_t *model)
+{
+    int ret;
+
+    ret = bios_load_linear("roms/machines/in440/164845sw.BIN",
+                           0x000c0000, 262144, 0);
+
+    if (bios_only || !ret)
+        return ret;
+
+    machine_at_common_init(model);
+
+    pci_init(PCI_CONFIG_TYPE_1);
+	pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 0, 0, 0, 0);
+	pci_register_slot(0x07, PCI_CARD_SOUTHBRIDGE, 1, 2, 3, 4); /* Onboard */
+	pci_register_slot(0x01, PCI_CARD_AGPBRIDGE,	  1, 2, 3, 4); /* Onboard */
+	pci_register_slot(0x06, PCI_CARD_NORMAL, 	  3, 0, 0, 0); /* probably ESS Solo-1 */
+	pci_register_slot(0x0E, PCI_CARD_NORMAL, 	  4, 1, 2, 3); /* Slot 01 */
+	pci_register_slot(0x10, PCI_CARD_NORMAL, 	  3, 4, 1, 2); /* Slot 02 */
+	pci_register_slot(0x12, PCI_CARD_NORMAL, 	  2, 3, 4, 1); /* Slot 03 */
+	pci_register_slot(0x14, PCI_CARD_NORMAL,      1, 2, 3, 4); /* Slot 04 */
+    device_add(&i440zx_device);
+    device_add(&piix4e_device);
+    device_add_params(&fdc37c67x_device, (void *) (FDC37XXX7));
+    device_add(&intel_flash_bxt_device);
+    spd_register(SPD_TYPE_SDRAM, 0x7, 256);
+	device_add(&w83781d_device);
+    hwm_values.voltages[1]     = 1500; /* IN1 (unknown purpose, assumed Vtt) */
+    hwm_values.fans[1]         = 3500;    /* unused */
+    hwm_values.fans[3]         = 3300;    /* unused */
+    hwm_values.temperatures[0] -= 0;  /* unused */
+    hwm_values.temperatures[2] -= 3; /* CPU offset */
+	
+	
+    return ret;
+}
+
 static void
 machine_at_ms6168_common_init(const machine_t *model)
 {
@@ -3941,7 +6636,6 @@ machine_at_ms6168_common_init(const machine_t *model)
     pci_register_slot(0x12, PCI_CARD_NORMAL,      3, 4, 1, 2);
     pci_register_slot(0x07, PCI_CARD_SOUTHBRIDGE, 1, 2, 3, 4);
     pci_register_slot(0x01, PCI_CARD_AGPBRIDGE,   1, 2, 3, 4);
-
     device_add(&i440zx_device);
     device_add(&piix4e_device);
 
@@ -4012,7 +6706,6 @@ machine_at_atc6310bxii_init(const machine_t *model)
     pci_register_slot(0x0A, PCI_CARD_NORMAL,      3, 4, 1, 2);
     pci_register_slot(0x0B, PCI_CARD_NORMAL,      4, 1, 2, 3);
     pci_register_slot(0x01, PCI_CARD_AGPBRIDGE,   1, 2, 3, 4);
-
     device_add(&i440bx_device);
     device_add(&slc90e66_device);
     device_add_params(&w83977_device, (void *) (W83977EF | W83977_AMI | W83977_NO_NVR));
@@ -4127,6 +6820,156 @@ const device_t p3v133_device = {
     .config        = p3v133_config
 };
 
+/* VIA Apollo Pro 133 */
+int
+machine_at_m6vbe_init(const machine_t *model)
+
+{
+    int ret = 0;
+    const char* fn;
+
+    /* No ROMs available */
+    if (!device_available(model->device))
+        return ret;
+
+    device_context(model->device);
+    fn = device_get_bios_file(machine_get_device(machine), device_get_config_bios("bios_versions"), 0);
+    ret = bios_load_linear(fn, 0x000c0000, 262144, 0);
+    device_context_restore();
+	
+	machine_at_common_init(model);
+
+    pci_init(PCI_CONFIG_TYPE_1);
+    pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 1, 2, 3, 4);
+	pci_register_slot(0x01, PCI_CARD_AGPBRIDGE,   1, 2, 3, 4); /* Onboard */
+	pci_register_slot(0x07, PCI_CARD_SOUTHBRIDGE, 0, 0, 0, 4); /* Onboard */
+	pci_register_slot(0x08, PCI_CARD_NORMAL,      1, 2, 3, 4); /* Slot 01 */
+	pci_register_slot(0x09, PCI_CARD_NORMAL,      2, 3, 4, 1); /* Slot 02 */
+	pci_register_slot(0x0A, PCI_CARD_NORMAL,      3, 4, 1, 2); /* Slot 03 */
+	/*pci_register_slot(0x0B, PCI_CARD_NORMAL,    4, 1, 2, 3); Assumed Slot for the ESS Solo-1 Onboard Sound Card. Board only has 3 PCI Slots */
+    device_add(&via_apro133_device);
+    device_add(&via_vt82c596a_device);
+    device_add_params(&fdc37mx0x_nokbc_device, (void *) (FDC37M60X | FDC37XXX2 | FDC37C93X_NO_NVR));
+    device_add(&sst_flash_39sf020_device);
+    spd_register(SPD_TYPE_SDRAM, 0x7, 256); 
+
+    return ret;
+}
+
+static const device_config_t m6vbe_config[] = {
+    // clang-format off
+    {
+        .name = "bios_versions",
+        .description = "BIOS Versions",
+        .type = CONFIG_BIOS,
+        .default_string = "tbird_apr00",
+        .default_int = 0,
+        .file_filter = "",
+        .spinner = { 0 }, /*W1*/
+        .bios = {
+			{ .name = "Version 4.51PG Rev. VBE0226B (02/23/1999)", .internal_name = "m6vbe_feb99", .bios_type = BIOS_NORMAL,
+              .files_no = 1, .local = 0, .size = 262144, .files = { "roms/machines/m6vbe/m6vbe_feb99.bin", "" } },
+			{ .name = "Version 4.51PG Rev. VBE0706A (07/06/1999)", .internal_name = "m6vbe_jul99", .bios_type = BIOS_NORMAL,
+              .files_no = 1, .local = 0, .size = 262144, .files = { "roms/machines/m6vbe/m6vbe_jul99.bin", "" } },
+			{ .name = "Version 4.51PG Rev. VBE-A 1206A (11/18/1999, released 12/06/1999)", .internal_name = "m6vbe_dec99", .bios_type = BIOS_NORMAL,
+              .files_no = 1, .local = 0, .size = 262144, .files = { "roms/machines/m6vbe/m6vbe_dec99.bin", "" } },
+			{ .name = "Version 4.51PG Rev. VBE-A 0323B (03/23/2000)", .internal_name = "m6vbe_mar00", .bios_type = BIOS_NORMAL,
+              .files_no = 1, .local = 0, .size = 262144, .files = { "roms/machines/m6vbe/m6vbe_mar00.bin", "" } },  			  
+            { .name = "Version 4.51PG Rev. VBE-A 0407A (11/29/1999, released 04/07/2000)", .internal_name = "tbird_apr00", .bios_type = BIOS_NORMAL,
+              .files_no = 1, .local = 0, .size = 262144, .files = { "roms/machines/m6vbe/tbird_apr00.bin", "" } },
+            { .name = "Version 4.51PG Rev. VBE0727 FSC (07/27/2000)", .internal_name = "tbird_jul00", .bios_type = BIOS_NORMAL,
+              .files_no = 1, .local = 0, .size = 262144, .files = { "roms/machines/m6vbe/tbird_jul00.bin", "" } },	  
+            
+        },
+    },
+    { .name = "", .description = "", .type = CONFIG_END }
+    // clang-format on
+};
+
+
+
+const device_t m6vbe_device = {
+    .name          = "Biostar M6VBE",
+    .internal_name = "m6vbe",
+    .flags         = 0,
+    .local         = 0,
+    .init          = NULL,
+    .close         = NULL,
+    .reset         = NULL,
+    .available     = NULL,
+    .speed_changed = NULL,
+    .force_redraw  = NULL,
+    .config        = m6vbe_config
+};
+
+int
+machine_at_ficvb601v_init(const machine_t *model)
+{
+    int ret;
+
+    ret = bios_load_linear("roms/machines/ficvb601v/Qf6132s.rom",
+                           0x000c0000, 262144, 0);
+
+    if (bios_only || !ret)
+        return ret;
+
+    machine_at_common_init(model);
+
+    pci_init(PCI_CONFIG_TYPE_1);
+	pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 0, 0, 0, 0); /* Onboard */
+	pci_register_slot(0x01, PCI_CARD_AGPBRIDGE,   1, 2, 3, 4); /* Onboard */
+	pci_register_slot(0x07, PCI_CARD_SOUTHBRIDGE, 0, 0, 3, 4); /* Onboard */
+	pci_register_slot(0x08, PCI_CARD_NORMAL,      1, 2, 3, 4); /* Slot 01 */
+	pci_register_slot(0x09, PCI_CARD_NORMAL, 	  2, 3, 4, 1); /* Slot 02 */
+	pci_register_slot(0x0A, PCI_CARD_NORMAL, 	  3, 4, 1, 2); /* Slot 03 */
+	pci_register_slot(0x0B, PCI_CARD_NORMAL, 	  4, 1, 2, 3); /* Slot 04 */
+	pci_register_slot(0x0C, PCI_CARD_NORMAL, 	  1, 2, 3, 4); /* Slot 05 */
+    device_add(&via_apro_device);
+    device_add(&via_vt82c596a_device);
+    device_add_params(&w83977_device, (void *) (W83977EF | W83977_AMI | W83977_NO_NVR));
+    device_add(&intel_flash_bxt_device);
+    spd_register(SPD_TYPE_SDRAM, 0x7, 256);
+	device_add(&w83782d_device);     /* fans: Chassis, CPU, Power; temperatures: MB, unused, CPU */
+    hwm_values.temperatures[1] = 0;  /* unused */
+    hwm_values.temperatures[2] -= 3; /* CPU offset */
+
+    return ret;
+}
+
+int
+machine_at_med9901via_init(const machine_t *model)
+{
+    int ret;
+
+    ret = bios_load_linear("roms/machines/med9901via/med9901via.BIN",
+                           0x000c0000, 262144, 0);
+
+    if (bios_only || !ret)
+        return ret;
+
+    machine_at_common_init(model);
+
+    pci_init(PCI_CONFIG_TYPE_1);
+	pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 0, 0, 0, 0);
+	pci_register_slot(0x01, PCI_CARD_AGPBRIDGE,	  1, 2, 3, 4); /* Onboard */
+	pci_register_slot(0x07, PCI_CARD_SOUTHBRIDGE, 1, 2, 3, 4); /* Onboard */
+	pci_register_slot(0x0E, PCI_CARD_NORMAL, 	  1, 2, 3, 4); /* Slot 01 */
+	pci_register_slot(0x10, PCI_CARD_NORMAL, 	  2, 3, 4, 1); /* Slot 02 */
+	pci_register_slot(0x12, PCI_CARD_NORMAL, 	  3, 4, 1, 2); /* Slot 03 */
+	pci_register_slot(0x14, PCI_CARD_SOUND,       3, 4, 1, 2);  /* Slot 04 */
+    device_add(&via_apro_device);
+    device_add(&via_vt82c596a_device);
+    device_add_params(&w83977_device, (void *) (W83977EF | W83977_AMI | W83977_NO_NVR));
+    device_add(&intel_flash_bxt_device);
+    spd_register(SPD_TYPE_SDRAM, 0x3, 512);
+	
+	
+    if (sound_card_current[0] == SOUND_INTERNAL)
+        device_add(&es1373_onboard_device);
+	
+    return ret;
+}
+
 int
 machine_at_p3v133_init(const machine_t *model)
 {
@@ -4165,6 +7008,190 @@ machine_at_p3v133_init(const machine_t *model)
     device_add(&w83781d_device);     /* fans: Chassis, CPU, Power; temperatures: MB, unused, CPU */
     hwm_values.temperatures[1] = 0;  /* unused */
     hwm_values.temperatures[2] -= 3; /* CPU offset */
+
+    return ret;
+}
+
+int
+machine_at_pwaavnv_init(const machine_t *model)
+{
+    int ret = 0;
+    const char* fn;
+
+    /* No ROMs available */
+    if (!device_available(model->device))
+        return ret;
+
+    device_context(model->device);
+    fn = device_get_bios_file(machine_get_device(machine), device_get_config_bios("bios_versions"), 0);
+    ret = bios_load_linear(fn, 0x000c0000, 262144, 0);
+    device_context_restore();
+
+    machine_at_common_init(model);
+
+    pci_init(PCI_CONFIG_TYPE_1);
+    pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 0, 0, 0, 0);
+    pci_register_slot(0x14, PCI_CARD_SOUTHBRIDGE, 1, 2, 3, 4);
+    pci_register_slot(0x03, PCI_CARD_NORMAL,      1, 2, 3, 4);
+    pci_register_slot(0x04, PCI_CARD_NORMAL,      3, 4, 1, 2);
+    pci_register_slot(0x05, PCI_CARD_NORMAL,      2, 3, 4, 1);
+    pci_register_slot(0x06, PCI_CARD_NORMAL,      4, 1, 2, 3);
+    pci_register_slot(0x0A, PCI_CARD_VIDEO,       4, 0, 0, 0);
+	pci_register_slot(0x0C, PCI_CARD_SOUND,       1, 2, 3, 4);
+    pci_register_slot(0x01, PCI_CARD_AGPBRIDGE,   1, 2, 0, 0);
+
+    device_add(&via_apro133_device);
+    device_add(&via_vt82c686a_device); /* fans: CPU1, CPU2; temperatures: CPU, System, unused */
+    device_add(ics9xxx_get(ICS9250_18));
+    device_add(&amd_flash_29f020a_device);
+    spd_register(SPD_TYPE_SDRAM, 0x7, 384);
+    hwm_values.temperatures[0] += 2; /* CPU offset */
+    hwm_values.temperatures[1] += 2; /* System offset */
+    hwm_values.temperatures[2] = 0;  /* unused */
+	
+	video_reset(gfxcard[0]);
+	
+	if (fdc_current[0] == FDC_INTERNAL) {
+        fdd_set_turbo(&drives[0], 1);
+        fdd_set_turbo(&drives[1], 1);
+    }
+
+    return ret;
+}
+
+static const device_config_t pwaavnv_config[] = {
+    // clang-format off
+    {
+        .name = "bios_versions",
+        .description = "BIOS Versions",
+        .type = CONFIG_BIOS,
+        .default_string = "pwaavnv_jul99",
+        .default_int = 0,
+        .file_filter = "",
+        .spinner = { 0 }, /*W1*/
+        .bios = {
+            { .name = "BIOS (07/30/1999)", .internal_name = "pwaavnv_jul99", .bios_type = BIOS_NORMAL,
+              .files_no = 1, .local = 0, .size = 262144, .files = { "roms/machines/pwaavnv/rompaq.bin", "" } },
+            { .name = "BIOS (10/13/1999)", .internal_name = "pwaavnv_oct99", .bios_type = BIOS_NORMAL,
+              .files_no = 1, .local = 0, .size = 262144, .files = { "roms/machines/pwaavnv/rompaq1.bin", "" } },
+            
+        },
+    },
+    { .name = "", .description = "", .type = CONFIG_END }
+    // clang-format on
+};
+
+
+
+const device_t pwaavnv_device = {
+    .name          = "Compaq Presario 5700 Series",
+    .internal_name = "pwaanv",
+    .flags         = 0,
+    .local         = 0,
+    .init          = NULL,
+    .close         = NULL,
+    .reset         = NULL,
+    .available 	   = NULL,
+    .speed_changed = NULL,
+    .force_redraw  = NULL,
+    .config        = pwaavnv_config
+};
+
+int
+machine_at_ficka31_init(const machine_t *model)
+{
+    int ret;
+
+    ret = bios_load_linear("roms/machines/ficka31/Ka31-411.bin",
+                           0x000c0000, 262144, 0);
+
+    if (bios_only || !ret)
+        return ret;
+
+    machine_at_common_init(model);
+
+    pci_init(PCI_CONFIG_TYPE_1);
+    pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 0, 0, 0, 0); /* Onboard */
+	pci_register_slot(0x01, PCI_CARD_AGPBRIDGE,   1, 2, 3, 4); /* Onboard */
+	pci_register_slot(0x07, PCI_CARD_SOUTHBRIDGE, 0, 0, 3, 4); /* Onboard */
+	pci_register_slot(0x08, PCI_CARD_NORMAL, 	  1, 2, 3, 4); /* Slot 01 */
+	pci_register_slot(0x09, PCI_CARD_NORMAL, 	  2, 3, 4, 1); /* Slot 02 */
+	pci_register_slot(0x0A, PCI_CARD_NORMAL, 	  3, 4, 1, 2); /* Slot 03 */
+    device_add(&via_apro133_device);
+    device_add(&via_vt82c686a_device);
+    device_add_params(machine_get_kbc_device(machine), (void *) model->kbc_params);
+    device_add(ics9xxx_get(ICS9248_39));
+    device_add(&sst_flash_39sf020_device);
+    spd_register(SPD_TYPE_SDRAM, 0x7, 512);
+    device_add(&w83781d_device);     /* fans: Chassis, CPU, Power; temperatures: MB, unused, CPU */
+    hwm_values.temperatures[1] = 0;  /* unused */
+    hwm_values.temperatures[2] -= 3; /* CPU offset */
+
+    return ret;
+}
+
+int
+machine_at_e200_init(const machine_t *model)
+{
+    int ret;
+
+    ret = bios_load_linear("roms/machines/e200/SST39SF020A-01.BIN",
+                           0x000c0000, 262144, 0);
+
+    if (bios_only || !ret)
+        return ret;
+
+    machine_at_common_init(model);
+
+    pci_init(PCI_CONFIG_TYPE_1);
+    pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 0, 0, 0, 0);
+    pci_register_slot(0x04, PCI_CARD_SOUTHBRIDGE, 1, 2, 3, 4);
+    pci_register_slot(0x09, PCI_CARD_NORMAL,      4, 1, 2, 3);
+    pci_register_slot(0x0A, PCI_CARD_NORMAL,      3, 4, 1, 2);
+    pci_register_slot(0x0B, PCI_CARD_NORMAL,      2, 3, 4, 1);
+    pci_register_slot(0x0C, PCI_CARD_NORMAL,      1, 2, 3, 4);
+    pci_register_slot(0x0D, PCI_CARD_NORMAL,      4, 1, 2, 3);
+    pci_register_slot(0x0E, PCI_CARD_NORMAL,      3, 4, 1, 2);
+    pci_register_slot(0x01, PCI_CARD_AGPBRIDGE,   1, 2, 3, 4);
+    device_add(&via_apro133_device);
+    device_add(&via_vt82c596b_device);
+    device_add_params(&w83977_device, (void *) (W83977EF | W83977_AMI | W83977_NO_NVR));
+    device_add(ics9xxx_get(ICS9248_39));
+    device_add(&sst_flash_39sf020_device);
+    spd_register(SPD_TYPE_SDRAM, 0x7, 512);
+    device_add(&w83781d_device);     /* fans: Chassis, CPU, Power; temperatures: MB, unused, CPU */
+    hwm_values.temperatures[1] = 0;  /* unused */
+    hwm_values.temperatures[2] -= 3; /* CPU offset */
+
+    return ret;
+}
+
+int
+machine_at_aptiva2178_init(const machine_t *model)
+{
+    int ret;
+
+    ret = bios_load_linear("roms/machines/aptiva2178/BIOS.ROM",
+                           0x00080000, 524288, 0);
+
+    if (bios_only || !ret)
+        return ret;
+
+    machine_at_common_init(model);
+
+    pci_init(PCI_CONFIG_TYPE_1);
+    pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 0, 0, 0, 0);
+    pci_register_slot(0x01, PCI_CARD_AGPBRIDGE,   1, 2, 3, 4);
+    pci_register_slot(0x02, PCI_CARD_SOUTHBRIDGE, 1, 2, 3, 4);
+    pci_register_slot(0x09, PCI_CARD_NORMAL,      1, 2, 3, 4);
+    pci_register_slot(0x0A, PCI_CARD_NORMAL,      2, 3, 4, 1);
+    pci_register_slot(0x0B, PCI_CARD_NORMAL,      3, 4, 1, 2);
+
+    device_add(&via_apro133_device);
+    device_add(&via_vt82c596b_device);
+    device_add(&sst_flash_39sf040_device);
+	device_add_params(&fdc37mx0x_nokbc_device, (void *) (FDC37M70X | FDC37XXX3 | FDC37C93X_NO_NVR | FDC37XXXX_370));
+    spd_register(SPD_TYPE_SDRAM, 0x7, 256);
 
     return ret;
 }
@@ -4301,6 +7328,85 @@ machine_at_ms6199va_init(const machine_t *model)
 
 /* VIA Apollo Pro 133A */
 int
+machine_at_s61_init(const machine_t *model)
+{
+    int ret = 0;
+    const char* fn;
+
+    /* No ROMs available */
+    if (!device_available(model->device))
+        return ret;
+
+    device_context(model->device);
+    fn = device_get_bios_file(machine_get_device(machine), device_get_config_bios("vendor"), 0);
+    ret = bios_load_linear(fn, 0x000c0000, 262144, 0);
+    device_context_restore();
+
+    machine_at_common_init(model);
+
+    pci_init(PCI_CONFIG_TYPE_1);
+    pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 1, 2, 3, 4);
+	pci_register_slot(0x01, PCI_CARD_AGPBRIDGE,   1, 2, 3, 4);
+    pci_register_slot(0x07, PCI_CARD_SOUTHBRIDGE, 0, 0, 3, 4);
+    pci_register_slot(0x0A, PCI_CARD_NORMAL,      3, 4, 1, 2);
+    pci_register_slot(0x0B, PCI_CARD_NORMAL,      2, 3, 4, 1);
+    pci_register_slot(0x0C, PCI_CARD_NORMAL,      1, 2, 3, 4);
+    
+    device_add(&via_apro133a_device);
+    device_add(&via_vt82c686a_device);
+    device_add_params(machine_get_kbc_device(machine), (void *) model->kbc_params);
+    device_add(ics9xxx_get(ICS9250_18));
+    device_add(&winbond_flash_w29c020_device);
+    spd_register(SPD_TYPE_SDRAM, 0x7, 256);
+	
+	if (sound_card_current[0] == SOUND_INTERNAL)
+        device_add(&ad1881_device);
+
+    return ret;
+}
+
+static const device_config_t s61_config[] = {
+    // clang-format off
+    {
+        .name = "vendor",
+        .description = "Vendor",
+        .type = CONFIG_BIOS,
+        .default_string = "apower",
+        .default_int = 0,
+        .file_filter = "",
+        .spinner = { 0 }, /*W1*/
+        .bios = {
+            { .name = "AcerPower", .internal_name = "apower", .bios_type = BIOS_NORMAL,
+              .files_no = 1, .local = 0, .size = 262144, .files = { "roms/machines/s61/S6101F0.bin", "" } },
+            { .name = "Aspire", .internal_name = "aspire", .bios_type = BIOS_NORMAL,
+              .files_no = 1, .local = 0, .size = 262144, .files = { "roms/machines/s61/S6103F2C.bin", "" } },
+			{ .name = "AOpen", .internal_name = "aopen", .bios_type = BIOS_NORMAL,
+              .files_no = 1, .local = 0, .size = 262144, .files = { "roms/machines/s61/mx64100.bin", "" } },		  			  
+            
+        },
+    },
+    { .name = "", .description = "", .type = CONFIG_END }
+    // clang-format on
+};
+
+
+
+const device_t s61_device = {
+    .name          = "Acer S61",
+    .internal_name = "s61",
+    .flags         = 0,
+    .local         = 0,
+    .init          = NULL,
+    .close         = NULL,
+    .reset         = NULL,
+    .available     = NULL,
+    .speed_changed = NULL,
+    .force_redraw  = NULL,
+    .config        = s61_config
+};
+
+/* VIA Apollo Pro 133A */
+int
 machine_at_p3v4x_init(const machine_t *model)
 {
     int ret;
@@ -4357,7 +7463,6 @@ machine_at_gt694va_init(const machine_t *model)
     pci_register_slot(0x11, PCI_CARD_NORMAL,      2, 3, 4, 1);
     pci_register_slot(0x13, PCI_CARD_NORMAL,      1, 2, 3, 4);
     pci_register_slot(0x01, PCI_CARD_AGPBRIDGE,   1, 2, 3, 4);
-
     device_add(&via_apro133a_device);
     device_add(&via_vt82c596b_device);
     device_add_params(&w83977_device, (void *) (W83977EF | W83977_AMI | W83977_NO_NVR));
@@ -4546,6 +7651,87 @@ machine_at_m748mr_init(const machine_t *model)
 
     if (sound_card_current[0] == SOUND_INTERNAL)
         device_add(machine_get_snd_device(machine));
+
+    return ret;
+}
+
+/* Siemens/Fujitsu Siemens D1107: Intel 440BX + PIIX4E, SMSC FDC37M70x,
+   PhoenixBIOS 4.06 (256 KB). Systemmanagement ueber den FSC-Controller
+   "Hermes" am SMBus (Adresse 0x73). */
+static const device_config_t d1107_config[] = {
+    // clang-format off
+    {
+        .name           = "bios",
+        .description    = "BIOS Version",
+        .type           = CONFIG_BIOS,
+        .default_string = "d1107",
+        .default_int    = 0,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = { { 0 } },
+        .bios           = {
+            {
+                .name          = "PhoenixBIOS 4.06 Rev. 1.15.1107",
+                .internal_name = "d1107",
+                .bios_type     = BIOS_NORMAL,
+                .files_no      = 1,
+                .local         = 0,
+                .size          = 262144,
+                .files         = { "roms/machines/d1107/omf.bin", "" }
+            },
+            { .files_no = 0 }
+        }
+    },
+    { .name = "", .description = "", .type = CONFIG_END }
+    // clang-format on
+};
+
+const device_t d1107_device = {
+    .name          = "Siemens D1107",
+    .internal_name = "d1107",
+    .flags         = 0,
+    .local         = 0,
+    .init          = NULL,
+    .close         = NULL,
+    .reset         = NULL,
+    .available     = NULL,
+    .speed_changed = NULL,
+    .force_redraw  = NULL,
+    .config        = d1107_config
+};
+
+int
+machine_at_d1107_init(const machine_t *model)
+{
+    int         ret = 0;
+    const char *fn;
+
+    /* No ROMs available */
+    if (!device_available(model->device))
+        return ret;
+
+    device_context(model->device);
+    fn  = device_get_bios_file(machine_get_device(machine), device_get_config_bios("bios"), 0);
+    ret = bios_load_linear(fn, 0x000c0000, 262144, 0);
+    device_context_restore();
+
+    machine_at_common_init(model);
+
+    pci_init(PCI_CONFIG_TYPE_1);
+    pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 0, 0, 0, 0);
+    pci_register_slot(0x07, PCI_CARD_SOUTHBRIDGE, 1, 2, 3, 4);
+    pci_register_slot(0x0D, PCI_CARD_NORMAL,      1, 2, 3, 4);
+    pci_register_slot(0x0E, PCI_CARD_NORMAL,      2, 3, 4, 1);
+    pci_register_slot(0x0F, PCI_CARD_NORMAL,      3, 4, 1, 2);
+    pci_register_slot(0x10, PCI_CARD_NORMAL,      4, 1, 2, 3);
+    pci_register_slot(0x01, PCI_CARD_AGPBRIDGE,   1, 2, 3, 4);
+
+    device_add(&i440bx_device);
+    device_add(&piix4e_device);
+    device_add_params(&fdc37mx0x_device, (void *) (FDC37M70X | FDC37XXX7 | FDC37C93X_NO_NVR | FDC37XXXX_370));
+    device_add(&sst_flash_29ee020_device);
+    spd_register(SPD_TYPE_SDRAM, 0x7, 384);
+    device_add(&fsc_hermes_device);
 
     return ret;
 }

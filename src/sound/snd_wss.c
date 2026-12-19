@@ -442,6 +442,212 @@ ncr_audio_init(UNUSED(const device_t *info))
     return wss;
 }
 
+/* ---- Compaq Deskpro XL enhanced business audio ------------------------
+   An AD1847 codec behind Compaq's SBIC interface logic (AD1848-compatible
+   registers at base + 4..7) and a YMF262, on the system board (Deskpro XL
+   TRG, chapter 7). 0C6Fh bit 7 turns the whole subsystem's decoding on
+   (the system ROM sets it at POST); the sound system setup registers at
+   0C44h-0C47h, in two banks switched by 0C44h bit 2, select the MWSS base
+   (0C44h bits 1-0: 530h, 604h, F40h, E80h), enable the adapter (bit 4,
+   as the configuration utility and the system ROM use it) and the FM
+   decode (bit 3), and hold the FM decode address (0C45h/0C46h, reset
+   388h) and the MWSS ID read back at the base (0C45h bank 1 bits 7-2). */
+typedef struct cpq_audio_t {
+    wss_t    wss;          /* first: the WSS stream callbacks take it */
+    uint8_t  enable;       /* 0C6Fh bit 7 */
+    uint8_t  bank;         /* 0C44h bit 2 */
+    uint8_t  regs[2][4];   /* 0C44h-0C47h, banks 0 and 1 */
+    uint8_t  setup_on;     /* 0C44h-0C47h decoded */
+    uint16_t wss_base;     /* MWSS base decoded, 0 = none */
+    uint16_t fm_base;      /* FM synthesis decoded, 0 = none */
+} cpq_audio_t;
+
+static const uint16_t cpq_audio_bases[4] = { 0x0530, 0x0604, 0x0f40, 0x0e80 };
+
+static uint8_t
+cpq_audio_mwss_read(UNUSED(uint16_t addr), void *priv)
+{
+    const cpq_audio_t *dev = (cpq_audio_t *) priv;
+    uint8_t            ret = (dev->regs[1][1] >> 2) & 0x3f; /* MWSS ID */
+
+    /* Bit 7 clear: DMA 0, 1, 3 and IRQ 7, 9, 10, 11 are available. Bit 6:
+       the interrupt in normal operation, "line free" while sensing. */
+    if (dev->wss.config & 0x40)
+        ret |= 0x40;
+    else if (dev->wss.ad1848.status & 0x01)
+        ret |= 0x40;
+
+    return ret;
+}
+
+static void
+cpq_audio_mwss_write(UNUSED(uint16_t addr), uint8_t val, void *priv)
+{
+    cpq_audio_t   *dev       = (cpq_audio_t *) priv;
+    static const int irqs[8] = { 0, 7, 9, 10, 11, 0, 0, 0 };
+    /* playback, capture; 4 = none */
+    static const int dmas[8][2] = { { 4, 4 }, { 0, 4 }, { 1, 4 }, { 3, 4 },
+                                    { 4, 1 }, { 0, 1 }, { 1, 0 }, { 3, 0 } };
+
+    dev->wss.config = val & 0x7f;
+    /* With no IRQ selected the codec keeps the last one: it only signals
+       with interrupts enabled in its own registers. */
+    if (irqs[(val >> 3) & 7])
+        ad1848_setirq(&dev->wss.ad1848, irqs[(val >> 3) & 7]);
+    ad1848_setdma(&dev->wss.ad1848, dmas[val & 7][0]);
+    ad1848_setdma2(&dev->wss.ad1848, dmas[val & 7][1]);
+}
+
+static uint8_t cpq_audio_setup_read(uint16_t addr, void *priv);
+static void    cpq_audio_setup_write(uint16_t addr, uint8_t val, void *priv);
+
+static void
+cpq_audio_remap(cpq_audio_t *dev)
+{
+    uint16_t wss_base = 0;
+    uint16_t fm_base  = 0;
+
+    if (dev->setup_on)
+        io_removehandler(0x0c44, 0x0004, cpq_audio_setup_read, NULL, NULL, cpq_audio_setup_write, NULL, NULL, dev);
+    if (dev->wss_base) {
+        io_removehandler(dev->wss_base, 0x0004, cpq_audio_mwss_read, NULL, NULL, cpq_audio_mwss_write, NULL, NULL, dev);
+        io_removehandler(dev->wss_base + 4, 0x0004, ad1848_read, NULL, NULL, ad1848_write, NULL, NULL, &dev->wss.ad1848);
+    }
+    if (dev->fm_base)
+        io_removehandler(dev->fm_base, 0x0004, dev->wss.opl.read, NULL, NULL, dev->wss.opl.write, NULL, NULL, dev->wss.opl.priv);
+
+    dev->setup_on = dev->enable;
+    if (dev->enable) {
+        if (dev->regs[0][0] & 0x10)
+            wss_base = cpq_audio_bases[dev->regs[0][0] & 0x03];
+        if (dev->regs[0][0] & 0x08)
+            fm_base = ((dev->regs[0][2] << 8) | (dev->regs[0][1] & 0xfe)) & 0xfffc;
+    }
+    dev->wss_base = wss_base;
+    dev->fm_base  = fm_base;
+
+    if (dev->setup_on)
+        io_sethandler(0x0c44, 0x0004, cpq_audio_setup_read, NULL, NULL, cpq_audio_setup_write, NULL, NULL, dev);
+    if (dev->wss_base) {
+        io_sethandler(dev->wss_base, 0x0004, cpq_audio_mwss_read, NULL, NULL, cpq_audio_mwss_write, NULL, NULL, dev);
+        io_sethandler(dev->wss_base + 4, 0x0004, ad1848_read, NULL, NULL, ad1848_write, NULL, NULL, &dev->wss.ad1848);
+    }
+    if (dev->fm_base)
+        io_sethandler(dev->fm_base, 0x0004, dev->wss.opl.read, NULL, NULL, dev->wss.opl.write, NULL, NULL, dev->wss.opl.priv);
+}
+
+static uint8_t
+cpq_audio_setup_read(uint16_t addr, void *priv)
+{
+    const cpq_audio_t *dev = (cpq_audio_t *) priv;
+    uint8_t            ret = dev->regs[dev->bank][addr & 3];
+
+    if ((addr & 3) == 0)
+        ret = (ret & ~0x04) | (dev->bank << 2);
+
+    return ret;
+}
+
+static void
+cpq_audio_setup_write(uint16_t addr, uint8_t val, void *priv)
+{
+    cpq_audio_t *dev = (cpq_audio_t *) priv;
+
+    switch (addr & 3) {
+        case 0:
+            /* Only bit 2 (the bank select) is in both banks. */
+            if (!dev->bank)
+                dev->regs[0][0] = val & 0xfb;
+            dev->bank = (val >> 2) & 1;
+            break;
+        case 1:
+            if (dev->bank)
+                dev->regs[1][1] = val & 0xfc;
+            else
+                dev->regs[0][1] = val;
+            break;
+        case 2:
+            if (!dev->bank) /* bank 1: the address ASIC revision */
+                dev->regs[0][2] = val;
+            break;
+        case 3:
+            if (!dev->bank)
+                dev->regs[0][3] = val;
+            break;
+    }
+    cpq_audio_remap(dev);
+}
+
+/* 0C6Fh is the system board's: only bit 7 is the audio's. */
+static uint8_t
+cpq_audio_enable_read(UNUSED(uint16_t addr), UNUSED(void *priv))
+{
+    return 0xff;
+}
+
+static void
+cpq_audio_enable_write(UNUSED(uint16_t addr), uint8_t val, void *priv)
+{
+    cpq_audio_t *dev = (cpq_audio_t *) priv;
+
+    if ((val & 0x80) != dev->enable) {
+        dev->enable = val & 0x80;
+        cpq_audio_remap(dev);
+    }
+}
+
+static void *
+cpq_audio_init(UNUSED(const device_t *info))
+{
+    cpq_audio_t *dev = calloc(1, sizeof(cpq_audio_t));
+    wss_t       *wss = &dev->wss;
+
+    fm_driver_get_cs(FM_YMF262, &wss->opl);
+    wss->opl_enabled = 1;
+    ad1848_init(&wss->ad1848, AD1848_TYPE_DEFAULT);
+    ad1848_setirq(&wss->ad1848, 7);
+    ad1848_setdma(&wss->ad1848, 4);
+    ad1848_setdma2(&wss->ad1848, 4);
+
+    /* Reset values (TRG 7.6). */
+    dev->regs[0][0] = 0x40;
+    dev->regs[0][1] = 0x88;
+    dev->regs[0][2] = 0x03;
+    dev->regs[0][3] = 0x7c;
+    dev->regs[1][1] = 0x10;
+
+    io_sethandler(0x0c6f, 0x0001, cpq_audio_enable_read, NULL, NULL, cpq_audio_enable_write, NULL, NULL, dev);
+
+    wss->src_snd = sound_source_add_stream(I_NORMAL, wss_get_buffer, wss);
+    sound_source_set_label(wss->src_snd, "Compaq Business Audio");
+    wss->ad1848.clock = sound_source_get_pos_ptr(wss->src_snd);
+    ad1848_set_source(&wss->ad1848, wss->src_snd);
+    sound_in_add_split_handler(wss_put_buffer, wss);
+    sound_in_start_input();
+
+    wss->src_music = sound_source_add_stream(I_MUSIC, wss_get_music_buffer, wss);
+    if (wss->opl.set_clock != NULL)
+        wss->opl.set_clock(wss->opl.priv, sound_source_get_pos_ptr(wss->src_music));
+
+    for (int c = 0; c < 16; c++) {
+        double attenuation = 0.0;
+        if (c & 0x01)
+            attenuation += 1.5;
+        if (c & 0x02)
+            attenuation += 3.0;
+        if (c & 0x04)
+            attenuation += 6.0;
+        if (c & 0x08)
+            attenuation += 12.0;
+
+        attenuation = pow(10, attenuation / 10);
+
+        wss_input_gain_vols_4bits[c] = (int) (attenuation);
+    }
+
+    return dev;
+}
+
 void
 wss_close(void *priv)
 {
@@ -513,6 +719,20 @@ const device_t ncr_business_audio_device = {
     .flags         = DEVICE_MCA | DEVICE_AUDIO_IN,
     .local         = 0,
     .init          = ncr_audio_init,
+    .close         = wss_close,
+    .reset         = NULL,
+    .available     = NULL,
+    .speed_changed = wss_speed_changed,
+    .force_redraw  = NULL,
+    .config        = NULL
+};
+
+const device_t cpq_xl_audio_device = {
+    .name          = "Compaq Enhanced Business Audio (Deskpro XL)",
+    .internal_name = "cpq_xl_audio",
+    .flags         = DEVICE_ISA16 | DEVICE_AUDIO_IN,
+    .local         = 0,
+    .init          = cpq_audio_init,
     .close         = wss_close,
     .reset         = NULL,
     .available     = NULL,

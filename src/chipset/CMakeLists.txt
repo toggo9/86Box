@@ -21,6 +21,7 @@ add_library(chipset OBJECT
     acc2168.c
     cs8220.c
     cs8230.c
+    cs8233.c
     cs5530.c
     cyrix_gxm.c
     ali1429.c
@@ -33,13 +34,24 @@ add_library(chipset OBJECT
     ali6117.c
     ali1409.c
 	asus48625.c
+    bigjim.c
     compaq.c
     compaq_386.c
+    compaq_asic.c
+    compaq_cmc.c
     contaq_82c59x.c
     cs4031.c
+    epson_e01161na.c
+    epson_e01243nc.c
+    et6000.c
     grid1520.c
     gc100.c
     headland.c
+    headland_gc102pc.c
+    headland_ht101sx.c
+    headland_ht113.c
+    headland_pcs386sx.c
+    headland_shasta.c
     ims8848.c
     intel_8018x.c
     intel_82335.c
@@ -48,6 +60,7 @@ add_library(chipset OBJECT
     intel_386ex_dma.c
     intel_386ex_rcu.c
     intel_386ex_wdt.c
+    intel_82350.c
     intel_420ex.c
     intel_4x0.c
     intel_i450kx.c
@@ -71,6 +84,8 @@ add_library(chipset OBJECT
     laserxt.c
     neat.c
     olivetti_eva.c
+    olivetti_ioc02.c
+    olivetti_nord.c
     opti283.c
     opti291.c
     opti391.c
@@ -111,6 +126,7 @@ add_library(chipset OBJECT
     sis_5595_pmu.c
     sis_55xx.c
     sl82c461.c
+    tact83000.c
     stpc.c
     via_vt82c49x.c
     via_vt82c505.c
@@ -121,6 +137,8 @@ add_library(chipset OBJECT
     via_apollo.c
     via_pipc.c
     vl82c480.c
+    vlsi_topcat.c
     vl82c59x.c
     wd76c10.c
+    wd_fe3600.c
 )

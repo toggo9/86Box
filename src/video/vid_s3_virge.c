@@ -69,6 +69,7 @@ static int dither[4][4] = {
 #define ROM_VIRGE_DX                  "roms/video/s3virge/86c375_1.bin"
 #define ROM_DIAMOND_STEALTH3D_2000PRO "roms/video/s3virge/virgedxdiamond.vbi"
 #define ROM_VIRGE_GX                  "roms/video/s3virge/86c375_4.bin"
+#define ROM_VIRGE_GX_COMPAQ           "roms/video/s3virge/s3 virge gx compaq 270809-001b a7246.bin"
 #define ROM_VIRGE_GX2                 "roms/video/s3virge/flagpoint.VBI"
 #define ROM_DIAMOND_STEALTH3D_4000    "roms/video/s3virge/DS3D4K v1.03 Brightness bug fix.bin"
 #define ROM_TRIO3D2X                  "roms/video/s3virge/TRIO3D2X_8mbsdr.VBI"
@@ -111,6 +112,7 @@ enum {
     S3_VIRGE_DX,
     S3_DIAMOND_STEALTH3D_2000PRO,
     S3_VIRGE_GX,
+	S3_VIRGE_GX_COMPAQ,
     S3_VIRGE_GX2,
     S3_DIAMOND_STEALTH3D_4000,
     S3_TRIO_3D2X,
@@ -294,12 +296,12 @@ typedef struct virge_t {
 
     int tri_count;
 
-    int              render_threads;
-    thread_t        *render_thread[S3D_RENDER_THREADS_MAX];
+    int       render_threads;
+    thread_t *render_thread[S3D_RENDER_THREADS_MAX];
     s3d_thread_arg_t render_thread_arg[S3D_RENDER_THREADS_MAX];
-    event_t         *wake_render_thread[S3D_RENDER_THREADS_MAX];
-    event_t         *wake_main_thread;
-    event_t         *not_full_event;
+    event_t  *wake_render_thread[S3D_RENDER_THREADS_MAX];
+    event_t  *wake_main_thread;
+    event_t  *not_full_event;
 
     uint32_t hwc_fg_col;
     uint32_t hwc_bg_col;
@@ -365,7 +367,7 @@ typedef struct virge_t {
 
     s3d_t s3d_tri;
 
-    s3d_t         s3d_buffer[RB_SIZE];
+    s3d_t      s3d_buffer[RB_SIZE];
     uint8_t       s3d_flags[RB_SIZE]; /* S3D_TRI_* */
     uint8_t       s3d_lanes[RB_SIZE]; /* Bit n set: lane n has lines to draw. */
     s3d_batch_t   s3d_batch;
@@ -1476,7 +1478,7 @@ s3_virge_recalctimings(svga_t *svga)
         /* A blank end of 0 at the line rollover is handled above. */
         svga->hoverride = enhanced_8bpp_modes;
     } else
-        svga->hoverride = 1;
+    svga->hoverride = 1;
 
     if (svga->render == svga_render_2bpp_lowres)
         svga->render = svga_render_2bpp_s3_lowres;
@@ -5292,10 +5294,10 @@ typedef struct s3d_footprint_t {
 static int
 s3d_triangle_extent(const s3d_t *s3d_tri, s3d_footprint_t *fp)
 {
-    const int x_dir = s3d_tri->tlr ? 1 : -1;
-    uint32_t  x1    = s3d_tri->txs;
-    uint32_t  x2    = s3d_tri->txend01;
-    int       y     = (int32_t) s3d_tri->tys;
+    const int      x_dir          = s3d_tri->tlr ? 1 : -1;
+    uint32_t       x1             = s3d_tri->txs;
+    uint32_t       x2             = s3d_tri->txend01;
+    int            y              = (int32_t) s3d_tri->tys;
 
     fp->min_x = 4096;
     fp->max_x = -1;
@@ -5322,8 +5324,8 @@ s3d_triangle_extent(const s3d_t *s3d_tri, s3d_footprint_t *fp)
                 const int line_min = (x_dir > 0) ? x : (xe + 1);
                 const int line_max = (x_dir > 0) ? (xe - 1) : x;
 
-                if ((line_min < 0) || (line_max > 4095) || (y < 0) || (y > 4095))
-                    return 0;
+            if ((line_min < 0) || (line_max > 4095) || (y < 0) || (y > 4095))
+                return 0;
 
                 if (line_min < fp->min_x)
                     fp->min_x = line_min;
@@ -5364,14 +5366,14 @@ s3d_triangle_footprint(virge_t *virge, const s3d_t *s3d_tri, s3d_footprint_t *fp
         /* tri() draws nothing outside the clipping rectangle, provided
            that it is one. */
         if ((s3d_tri->clip_l > s3d_tri->clip_r) || (s3d_tri->clip_t > s3d_tri->clip_b))
-            return 0;
+        return 0;
 
         fp->min_x = s3d_tri->clip_l;
         fp->max_x = s3d_tri->clip_r;
         fp->min_y = s3d_tri->clip_t;
         fp->max_y = s3d_tri->clip_b;
     } else if (!s3d_triangle_extent(s3d_tri, fp))
-        return 0;
+            return 0;
 
     if (fp->textured) {
         const int max_d       = (s3d_tri->cmd_set >> 8) & 15;
@@ -5417,7 +5419,7 @@ s3d_ranges_overlap(uint64_t start_a, uint64_t end_a, uint64_t start_b, uint64_t 
 static int
 s3d_batch_set_ranges(virge_t *virge, s3d_batch_t *batch)
 {
-    const uint64_t vram_size = (uint64_t) virge->vram_mask + 1;
+    const uint64_t vram_size      = (uint64_t) virge->vram_mask + 1;
     const uint64_t line_end  = (uint64_t) batch->max_x + 1;
 
     if ((line_end * batch->pixel_bytes) > batch->dest_str)
@@ -5454,7 +5456,7 @@ s3d_batch_texture_outside(const s3d_batch_t *batch, const s3d_footprint_t *fp)
         return 1;
 
     if (s3d_ranges_overlap(fp->tex_start, fp->tex_end, batch->dest_start, batch->dest_end))
-        return 0;
+            return 0;
 
     return !batch->use_z ||
            !s3d_ranges_overlap(fp->tex_start, fp->tex_end, batch->z_start, batch->z_end);
@@ -5525,8 +5527,8 @@ s3d_batch_start(virge_t *virge, const s3d_t *s3d_tri, const s3d_footprint_t *fp)
 
         if (s3d_batch_set_ranges(virge, &wide) && s3d_batch_texture_outside(&wide, fp)) {
             *batch = wide;
-            return 1;
-        }
+    return 1;
+}
     }
 
     if (s3d_batch_set_ranges(virge, &next) && s3d_batch_texture_outside(&next, fp)) {
@@ -5535,7 +5537,7 @@ s3d_batch_start(virge_t *virge, const s3d_t *s3d_tri, const s3d_footprint_t *fp)
     }
 
     batch->open = 0;
-    return 0;
+        return 0;
 }
 
 /* The lanes that own a line between two Y coordinates. */
@@ -5747,7 +5749,7 @@ s3d_work_waiting(virge_t *virge)
             (s3d_lane_state(virge, lane) == S3D_LANE_READY))
             return 1;
 
-    return 0;
+            return 0;
 }
 
 /* Wakes a render thread, unless it is awake or is being woken already. */
@@ -5774,7 +5776,7 @@ s3d_lane_advance(virge_t *virge, int lane, uint32_t read_idx)
     /* The FIFO thread waits while a lane is a whole ring behind. Let it
        continue once that lane has caught up by half, not at every entry. */
     if ((write_idx - read_idx) == (RB_SIZE / 2))
-        thread_set_event(virge->not_full_event);
+                thread_set_event(virge->not_full_event);
 
     /* The engine is done when the last lane reaches the end of the queue.
        Several lanes can see that happen; the first one reports it. */
@@ -5967,7 +5969,7 @@ queue_triangle(virge_t *virge)
 
     flags                   = s3d_triangle_plan(virge, &virge->s3d_tri, &virge->s3d_lanes[slot]);
     virge->s3d_flags[slot]  = flags;
-    virge->s3d_buffer[slot] = virge->s3d_tri;
+    virge->s3d_buffer[slot]     = virge->s3d_tri;
     atomic_store(&render->write_idx, write_idx + 1);
 
     /*
@@ -6886,25 +6888,25 @@ s3_virge_pci_read(UNUSED(int func), int addr, UNUSED(int len), void *priv)
             if (virge->chip >= S3_VIRGEDX)
                 ret = svga->crtc[0x81];
             else
-                ret = 0x33;
+            ret = 0x33;
             break; /* Subsystem vendor ID */
         case 0x2d:
             if (virge->chip >= S3_VIRGEDX)
                 ret = svga->crtc[0x82];
             else
-                ret = 0x53;
+            ret = 0x53;
             break;
         case 0x2e:
             if (virge->chip >= S3_VIRGEDX)
                 ret = svga->crtc[0x83];
             else
-                ret = virge->virge_id_low;
+            ret = virge->virge_id_low;
             break;
         case 0x2f:
             if (virge->chip >= S3_VIRGEDX)
                 ret = svga->crtc[0x84];
             else
-                ret = virge->virge_id_high;
+            ret = virge->virge_id_high;
             break;
 
         case 0x30:
@@ -7220,6 +7222,9 @@ s3_virge_init(const device_t *info)
             case S3_VIRGE_GX:
                 bios_fn = ROM_VIRGE_GX;
                 break;
+			case S3_VIRGE_GX_COMPAQ:
+                bios_fn = ROM_VIRGE_GX_COMPAQ;
+                break;		
             case S3_VIRGE_GX2:
                 bios_fn = ROM_VIRGE_GX2;
                 break;
@@ -7347,6 +7352,7 @@ s3_virge_init(const device_t *info)
             break;
 
         case S3_VIRGE_GX:
+		case S3_VIRGE_GX_COMPAQ:
             virge->virge_rev = 0x01;
             fallthrough;
 
@@ -7405,7 +7411,7 @@ s3_virge_init(const device_t *info)
             default:
                 break;
         }
-        if (virge->type == S3_VIRGE_GX) {
+        if (virge->type == S3_VIRGE_GX && S3_VIRGE_GX_COMPAQ) {
             virge->svga.crtc[0x36] |= (1 << 2);
             virge->svga.crtc[0x6f] |= 1;
         }
@@ -7634,6 +7640,89 @@ static const device_config_t s3_virge_config[] = {
         .bios           = { { 0 } }
     },
     S3_VIRGE_MX2_VIDEO_INPUT_CONFIG,
+    { .name = "", .description = "", .type = CONFIG_END }
+    // clang-format on
+};
+
+static const device_config_t s3_virge_gx_config[] = {
+    // clang-format off
+	{
+        .name           = "bios",
+        .description    = "BIOS",
+        .type           = CONFIG_BIOS,
+        .default_string = "virgegx_pci",
+        .default_int    = 0,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .bios           = {
+            {
+                .name          = "Generic",
+                .internal_name = "virgegx_pci",
+                .bios_type     = BIOS_NORMAL,
+                .files_no      = 1,
+                .local         = S3_VIRGE_GX | (385 << 16),
+                .size          = 32768,
+                .flags         = 0,
+                .files         = { ROM_VIRGE_GX, "" }
+            },
+            {
+                .name          = "Compaq OEM",
+                .internal_name = "virgegx_compaq_pci",
+                .bios_type     = BIOS_NORMAL,
+                .files_no      = 1,
+                .local         = S3_VIRGE_GX_COMPAQ | (385 << 16),
+                .size          = 32768,
+                .flags         = 0,
+                .files         = { ROM_VIRGE_GX_COMPAQ, "" }
+            },
+            { .files_no = 0 }
+        },
+    },
+    {
+        .name           = "memory",
+        .description    = "Memory size",
+        .type           = CONFIG_SELECTION,
+        .default_int    = 4,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = {
+            { .description = "2 MB", .value = 2 },
+            { .description = "4 MB", .value = 4 },
+            { .description = ""                 }
+        },
+        .bios           = { { 0 } }
+    },
+    {
+        .name           = "bilinear",
+        .description    = "Bilinear filtering",
+        .type           = CONFIG_BINARY,
+        .default_int    = 1,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = { { 0 } },
+        .bios           = { { 0 } }
+    },
+    {
+        .name           = "colorkey",
+        .description    = "Video chroma-keying",
+        .type           = CONFIG_BINARY,
+        .default_string = NULL,
+        .default_int    = 1,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = { { 0 } },
+        .bios           = { { 0 } }
+    },
+    {
+        .name           = "dithering",
+        .description    = "Dithering",
+        .type           = CONFIG_BINARY,
+        .default_int    = 1,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = { { 0 } },
+        .bios           = { { 0 } }
+    },
     { .name = "", .description = "", .type = CONFIG_END }
     // clang-format on
 };
@@ -8292,7 +8381,7 @@ const device_t s3_virge_gx_pci_device = {
     .available     = s3_virge_385_available,
     .speed_changed = s3_virge_speed_changed,
     .force_redraw  = s3_virge_force_redraw,
-    .config        = s3_virge_config
+    .config        = s3_virge_gx_config
 };
 
 const device_t s3_virge_gx2_pci_device = {

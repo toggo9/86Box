@@ -80,6 +80,8 @@ typedef struct ali1543_t {
     pc_timer_t wdt_timer;
 } ali1543_t;
 
+void (*ali1543_gpo2_hook)(uint8_t val) = NULL;
+
 int ali1533_irq_routing[16] = { PCI_IRQ_DISABLED, 9, 3, 10, 4, 5, 7, 6,
                                 1, 11, PCI_IRQ_DISABLED, 12, PCI_IRQ_DISABLED, 14, PCI_IRQ_DISABLED, 15 };
 
@@ -1452,6 +1454,8 @@ ali7101_write(int func, int addr, UNUSED(int len), uint8_t val, void *priv)
             break;
         case 0xc2:
             dev->pmu_conf[addr] = val & 0x1c;
+            if (ali1543_gpo2_hook != NULL)
+                ali1543_gpo2_hook(dev->pmu_conf[addr]);
             acpi_init_gporeg(dev->acpi, dev->pmu_conf[0xc0], dev->pmu_conf[0xc1], dev->pmu_conf[0xc2] | (dev->pmu_conf[0xc3] << 5), 0x00);
             if (machines[machine].init == machine_at_acerv70ma_init)
                 sst_set_xor(!!(dev->pmu_conf[0xc2] & 0x08)); /* M1543: set = lower half */
@@ -1849,6 +1853,21 @@ const device_t ali1543_nooffset_device = {
     .flags         = DEVICE_PCI,
     .local         = 0x0000, /* No slot offset, needed for ALADDiN V boards
                                 with the original M1543 instead of M1543C. */
+    .init          = ali1543_init,
+    .close         = ali1543_close,
+    .reset         = ali1543_reset,
+    .available     = NULL,
+    .speed_changed = NULL,
+    .force_redraw  = NULL,
+    .config        = NULL
+};
+
+/* M1543 (non-C) ohne Slot-Offset, fuer Boards bei denen PMU auf Slot 3 liegt (Acer V70LA) */
+const device_t ali1543_noofs_device = {
+    .name          = "ALi M1543 Desktop South Bridge (no slot offset)",
+    .internal_name = "ali1543_noofs",
+    .flags         = DEVICE_PCI,
+    .local         = 0x0000,
     .init          = ali1543_init,
     .close         = ali1543_close,
     .reset         = ali1543_reset,

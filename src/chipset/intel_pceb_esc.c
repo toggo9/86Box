@@ -109,6 +109,7 @@ typedef struct esc_t {
     uint8_t cram[ESC_CRAM_PAGES * 256];
     uint8_t cram_page;
     uint8_t cram_auto; /* start an empty store when there is none */
+	uint8_t no_apmc_smi;
     char    cram_file[128];
 
     /* The I/O APIC: a select register and a window onto the identifier,
@@ -356,6 +357,14 @@ esc_fast_off_tick(void *priv)
     timer_on_auto(&dev->fast_off, ESC_FAST_OFF_TICK);
 }
 
+void
+esc_set_apmc_smi(int enable)
+{
+    if (esc_inst != NULL)
+        esc_inst->no_apmc_smi = !enable;
+}
+
+
 /* A write to APMC at 0B2h. The power management device beside us keeps
    the byte; what the ESC adds is that the write is an SMI source, which
    is SMIEN bit 7: "This bit enables SMI for writes to the APMC Register."
@@ -363,6 +372,8 @@ esc_fast_off_tick(void *priv)
 static void
 esc_apmc_write(UNUSED(uint16_t port), UNUSED(uint8_t val), void *priv)
 {
+    if (((esc_t *) priv)->no_apmc_smi)
+        return;
     esc_smi_event((esc_t *) priv, 7);
 }
 

@@ -59,6 +59,12 @@ i450kx_log(const char *fmt, ...)
 /* Which chip set. */
 #define I450_KX 0
 #define I450_GX 1
+/* Device flag: the memory controller decodes the DRAM row limits as
+   programmed instead of always keeping the rows fitted (needed by BIOSes
+   that size the rows themselves through address wrap-around). */
+#define I450_DRL_DECODE 0x10
+
+#define I450_DRL_PAGES  128
 
 /* TODO: Finish the bus index stuff. */
 typedef struct i450kx_t {
@@ -73,6 +79,12 @@ typedef struct i450kx_t {
     uint8_t mc_pci_conf[256];
 
     uint8_t mem_state[2][256];
+
+    int           drl_decode;
+    int           drl_probe;
+    uint32_t      row_size[8];   /* fitted size of each DRAM row in bytes */
+    uint16_t      row_limit[8];  /* DRL values of the rows fitted */
+    mem_mapping_t drl_map[I450_DRL_PAGES];
 } i450kx_t;
 
 #ifdef ENABLE_450KX_LOG
@@ -445,6 +457,118 @@ pb_read(int func, int addr, UNUSED(int len), void *priv)
     return ret;
 }
 
+static uint16_t
+mc_drl_mask(const i450kx_t *dev)
+{
+    return (dev->gx != I450_KX) ? 0x07ff : 0x007f;
+}
+
+/* Where an address lands while the row limits differ from the rows
+   fitted: a row smaller than its limit repeats itself up to the limit
+   (address lines it does not have), an empty row returns nothing. */
+static int
+mc_drl_phys(const i450kx_t *dev, uint32_t addr, uint32_t *phys)
+{
+    uint32_t start = 0;
+    uint32_t base  = 0;
+
+    /* The rows are fitted for non-interleaved operation (CMD bits 12:11
+       = 01b); with 2- or 4-way interleave selected, no row answers. */
+    if (((dev->mc_pci_conf[0x4d] >> 3) & 0x03) != 0x01)
+        return 0;
+
+    for (int r = 0; r < 8; r++) {
+        uint32_t lim = (uint32_t) ((dev->mc_pci_conf[0x60 + (r << 1)] |
+                                    (dev->mc_pci_conf[0x61 + (r << 1)] << 8)) & mc_drl_mask(dev));
+        uint32_t end = lim << 22;
+
+        if ((addr >= start) && (addr < end)) {
+            if (dev->row_size[r] == 0)
+                return 0;
+            *phys = base + ((addr - start) % dev->row_size[r]);
+            return (*phys < (mem_size << 10));
+        }
+        if (end > start)
+            start = end;
+        base += dev->row_size[r];
+    }
+
+    return 0;
+}
+
+static uint8_t
+mc_drl_rb(uint32_t addr, void *priv)
+{
+    const i450kx_t *dev = (i450kx_t *) priv;
+    uint32_t        phys;
+
+    return mc_drl_phys(dev, addr, &phys) ? ram[phys] : 0xff;
+}
+
+static uint16_t
+mc_drl_rw(uint32_t addr, void *priv)
+{
+    return mc_drl_rb(addr, priv) | (mc_drl_rb(addr + 1, priv) << 8);
+}
+
+static uint32_t
+mc_drl_rl(uint32_t addr, void *priv)
+{
+    return mc_drl_rw(addr, priv) | (mc_drl_rw(addr + 2, priv) << 16);
+}
+
+static void
+mc_drl_wb(uint32_t addr, uint8_t val, void *priv)
+{
+    const i450kx_t *dev = (i450kx_t *) priv;
+    uint32_t        phys;
+
+    if (mc_drl_phys(dev, addr, &phys))
+        ram[phys] = val;
+}
+
+static void
+mc_drl_ww(uint32_t addr, uint16_t val, void *priv)
+{
+    mc_drl_wb(addr, val & 0xff, priv);
+    mc_drl_wb(addr + 1, val >> 8, priv);
+}
+
+static void
+mc_drl_wl(uint32_t addr, uint32_t val, void *priv)
+{
+    mc_drl_ww(addr, val & 0xffff, priv);
+    mc_drl_ww(addr + 2, val >> 16, priv);
+}
+
+/* While the row limits are not those of the rows fitted, decode the
+   first page of every 4 Mbyte step (where row sizing looks) through
+   them; with the fitted limits back in place, plain RAM again. */
+static void
+mc_drl_update(i450kx_t *dev)
+{
+    int probe = 0;
+
+    for (int r = 0; r < 8; r++) {
+        uint16_t lim = (dev->mc_pci_conf[0x60 + (r << 1)] |
+                        (dev->mc_pci_conf[0x61 + (r << 1)] << 8)) & mc_drl_mask(dev);
+        if (lim != dev->row_limit[r])
+            probe = 1;
+    }
+
+    if (probe == dev->drl_probe)
+        return;
+
+    dev->drl_probe = probe;
+    for (int i = I450_DRL_PAGES - 1; i >= 0; i--) {
+        if (probe)
+            mem_mapping_enable(&dev->drl_map[i]);
+        else
+            mem_mapping_disable(&dev->drl_map[i]);
+    }
+    flushmmucache_nopc();
+}
+
 /* The DRAM row limits (DRL, 16 bits each at 60h-6Fh, in 4 Mbyte units)
    from the memory fitted: 7 bits on the 450KX, 11 on the 450GX (2.3.13). */
 static void
@@ -553,7 +677,10 @@ mc_write(int func, int addr, UNUSED(int len), uint8_t val, void *priv)
                     dev->mc_pci_conf[addr] = (addr & 0x01) ? (val & 0x07) : val;
                 else
                     dev->mc_pci_conf[addr] = (addr & 0x01) ? 0x00 : (val & 0x7f);
-                mc_fill_drbs(dev);
+                if (dev->drl_decode)
+                    mc_drl_update(dev);
+                else
+                    mc_fill_drbs(dev);
                 break;
 
             case 0x74 ... 0x77:
@@ -869,9 +996,28 @@ i450kx_reset(void *priv)
     mc_write(0, 0x59, 1, 0x03, dev);
     for (i = 0x5a; i <= 0x5f; i++)
         mc_write(0, i, 1, 0x00, dev);
+    if (dev->drl_decode) {
+        /* The rows fitted, from the limits the memory gives them. */
+        uint32_t prev = 0;
+
+        mc_fill_drbs(dev);
+        for (int r = 0; r < 8; r++) {
+            dev->row_limit[r] = (dev->mc_pci_conf[0x60 + (r << 1)] |
+                                 (dev->mc_pci_conf[0x61 + (r << 1)] << 8)) & mc_drl_mask(dev);
+            dev->row_size[r]  = (dev->row_limit[r] > prev) ? ((dev->row_limit[r] - prev) << 22) : 0;
+            if (dev->row_limit[r] > prev)
+                prev = dev->row_limit[r];
+        }
+        dev->drl_probe = 0;
+        for (i = 0; i < I450_DRL_PAGES; i++)
+            mem_mapping_disable(&dev->drl_map[i]);
+    }
+
     /* DRL[0:7] 0001h: every row limit at 4 Mbytes until POST sizes them. */
     for (i = 0x60; i <= 0x6f; i++)
         dev->mc_pci_conf[i] = (i & 0x01) ? 0x00 : 0x01;
+    if (dev->drl_decode)
+        mc_drl_update(dev);
 }
 
 static void
@@ -889,7 +1035,17 @@ i450kx_init(const device_t *info)
 {
     i450kx_t *dev = (i450kx_t *) calloc(1, sizeof(i450kx_t));
 
-    dev->gx = info->local;
+    dev->gx         = info->local & 0x0f;
+    dev->drl_decode = !!(info->local & I450_DRL_DECODE);
+
+    if (dev->drl_decode) {
+        for (int i = 0; i < I450_DRL_PAGES; i++) {
+            mem_mapping_add(&dev->drl_map[i], ((uint32_t) i) << 22, 0x1000,
+                            mc_drl_rb, mc_drl_rw, mc_drl_rl, mc_drl_wb, mc_drl_ww, mc_drl_wl,
+                            NULL, 0, dev);
+            mem_mapping_disable(&dev->drl_map[i]);
+        }
+    }
 
     pci_add_card(PCI_ADD_NORTHBRIDGE, pb_read, pb_write, dev, &dev->pb_slot);        /* Device 19h: Intel 450KX PCI Bridge PB */
     pci_add_card(PCI_ADD_NORTHBRIDGE_SEC, mc_read, mc_write, dev, &dev->mc_slot);    /* Device 14h: Intel 450KX Memory Controller MC */
@@ -911,6 +1067,22 @@ const device_t i450kx_device = {
     .internal_name = "i450kx",
     .flags         = DEVICE_PCI,
     .local         = I450_KX,
+    .init          = i450kx_init,
+    .close         = i450kx_close,
+    .reset         = i450kx_reset,
+    .available     = NULL,
+    .speed_changed = NULL,
+    .force_redraw  = NULL,
+    .config        = NULL
+};
+
+/* 450KX whose memory controller decodes the row limits as programmed,
+   for system ROMs that size the DRAM rows themselves (Compaq). */
+const device_t i450kx_drl_device = {
+    .name          = "Intel 450KX (Mars, row decoding)",
+    .internal_name = "i450kx_drl",
+    .flags         = DEVICE_PCI,
+    .local         = I450_KX | I450_DRL_DECODE,
     .init          = i450kx_init,
     .close         = i450kx_close,
     .reset         = i450kx_reset,

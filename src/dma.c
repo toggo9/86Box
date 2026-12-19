@@ -573,7 +573,7 @@ void
 dma_set_drq(int channel, int set)
 {
     const dma_ctrl_t *ops;
-    uint8_t           bit;
+    uint8_t bit;
     void             *priv;
 
     ops = dma_owner_ops(channel, &priv);
@@ -1414,7 +1414,6 @@ static int
 dma_ibm5550_family(void)
 {
     return (machines[machine].init == machine_xt_ibm5550_init) ||
-           (machines[machine].init == machine_xt_ibm5550m_init) ||
            (machines[machine].init == machine_xt_ibm5535_init);
 }
 
@@ -2094,6 +2093,10 @@ dma_page_read(uint16_t addr, UNUSED(void *priv))
 {
     uint8_t convert[8] = CHANNELS;
     uint8_t ret        = 0xff;
+	
+	if ((addr == 0x8b) && (CS == 0xe000) && (cpu_state.pc >= 0xdd11) && (cpu_state.pc <= 0xdd13) &&
+        (machines[machine].init == machine_at_pc300gl_ex_init))
+        mem_writeb_phys(0x4b4, mem_readb_phys(0x4b4) & 0xfc);
 
     if (((addr & 0xfffc) == 0x80) && (CS == 0xf000) &&
         ((cpu_state.pc & 0xfffffff8) == 0x00007278) &&
@@ -2995,7 +2998,7 @@ dma_channel_readable(int channel)
 {
     const dma_ctrl_t *ops;
     void             *priv;
-    int               type;
+    int type;
 
     ops = dma_owner_ops(channel, &priv);
     if ((ops != NULL) && (ops->channel_readable != NULL))
@@ -3016,7 +3019,7 @@ dma_channel_writable(int channel)
 {
     const dma_ctrl_t *ops;
     void             *priv;
-    int               type;
+    int type;
 
     ops = dma_owner_ops(channel, &priv);
     if ((ops != NULL) && (ops->channel_writable != NULL))
@@ -3115,10 +3118,10 @@ int
 dma_channel_read_only(int channel)
 {
     const dma_ctrl_t *ops;
-    dma_t            *dma_c;
+    dma_t *dma_c;
     void             *priv;
-    int               temp;
-    int               type;
+    int temp;
+    int type;
 
     ops = dma_owner_ops(channel, &priv);
     if ((ops != NULL) && (ops->channel_read_only != NULL))
@@ -3161,7 +3164,7 @@ dma_channel_advance(int channel)
 {
     const dma_ctrl_t *ops;
     void             *priv;
-    int               tc = 0;
+    int tc = 0;
 
     ops = dma_owner_ops(channel, &priv);
     if ((ops != NULL) && (ops->channel_advance != NULL))
@@ -3188,11 +3191,11 @@ static int
 dma_channel_read_ext(int channel, int pc98_word)
 {
     const dma_ctrl_t *ops;
-    dma_t            *dma_c;
+    dma_t *dma_c;
     void             *priv;
-    int               temp;
-    int               type;
-    int               tc;
+    int temp;
+    int type;
+    int tc;
 
     ops = dma_owner_ops(channel, &priv);
     if ((ops != NULL) && (ops->channel_read != NULL))
@@ -3247,10 +3250,10 @@ static int
 dma_channel_write_ext(int channel, uint16_t val, int pc98_word)
 {
     const dma_ctrl_t *ops;
-    dma_t            *dma_c;
+    dma_t *dma_c;
     void             *priv;
-    int               type;
-    int               tc;
+    int type;
+    int tc;
 
     ops = dma_owner_ops(channel, &priv);
     if ((ops != NULL) && (ops->channel_write != NULL))
@@ -3874,6 +3877,7 @@ dma_mode(int channel)
 }
 
 /* DMA Bus Master Page Read/Write */
+int dma_bm_busy; /* a bus master is accessing memory, not the CPU (fork: its caches stay out) */
 void
 dma_bm_read(uint32_t PhysAddress, uint8_t *DataRead, uint32_t TotalSize, int TransferSize)
 {
@@ -3893,6 +3897,8 @@ dma_bm_read(uint32_t PhysAddress, uint8_t *DataRead, uint32_t TotalSize, int Tra
 
     n  = TotalSize & ~(TransferSize - 1);
     n2 = TotalSize - n;
+	
+	dma_bm_busy = 1;
 
     /* Do the divisible block, if there is one. */
     if (n) {
@@ -3905,14 +3911,15 @@ dma_bm_read(uint32_t PhysAddress, uint8_t *DataRead, uint32_t TotalSize, int Tra
         mem_read_phys((void *) bytes, PhysAddress + n, TransferSize);
         memcpy((void *) &(DataRead[n]), bytes, n2);
     }
+	dma_bm_busy = 0;
 }
 
 void
 dma_bm_write(uint32_t PhysAddress, const uint8_t *DataWrite, uint32_t TotalSize, int TransferSize)
 {
-    uint32_t       n;
-    uint32_t       n2;
-    uint8_t        bytes[4] = { 0, 0, 0, 0 };
+    uint32_t n;
+    uint32_t n2;
+    uint8_t  bytes[4] = { 0, 0, 0, 0 };
 
     n = mem_write_phys_block(DataWrite, PhysAddress, TotalSize);
     if (n != TotalSize) {
@@ -3922,20 +3929,23 @@ dma_bm_write(uint32_t PhysAddress, const uint8_t *DataWrite, uint32_t TotalSize,
         DataWrite += n;
         TotalSize -= n;
 
-        n  = TotalSize & ~(TransferSize - 1);
-        n2 = TotalSize - n;
+    n  = TotalSize & ~(TransferSize - 1);
+    n2 = TotalSize - n;
+	
+	
+	dma_bm_busy = 1;
 
-        /* Do the divisible block, if there is one. */
-        if (n) {
-            for (uint32_t i = 0; i < n; i += TransferSize)
-                mem_write_phys((void *) &(DataWrite[i]), PhysAddress + i, TransferSize);
-        }
+    /* Do the divisible block, if there is one. */
+    if (n) {
+        for (uint32_t i = 0; i < n; i += TransferSize)
+            mem_write_phys((void *) &(DataWrite[i]), PhysAddress + i, TransferSize);
+    }
 
-        /* Do the non-divisible block, if there is one. */
-        if (n2) {
-            mem_read_phys((void *) bytes, PhysAddress + n, TransferSize);
-            memcpy(bytes, (void *) &(DataWrite[n]), n2);
-            mem_write_phys((void *) bytes, PhysAddress + n, TransferSize);
-        }
+    /* Do the non-divisible block, if there is one. */
+    if (n2) {
+        mem_read_phys((void *) bytes, PhysAddress + n, TransferSize);
+        memcpy(bytes, (void *) &(DataWrite[n]), n2);
+        mem_write_phys((void *) bytes, PhysAddress + n, TransferSize);
+    }
     }
 }

@@ -1026,6 +1026,10 @@ ts3x00_init(const machine_t *model, const ts3x00_model_t *ts)
     if (ts3x00_has_display_card())
         device_add(&ts9500_device);
 
+    /* Diskettencontroller (wie eine PC/104-Karte) auf der Platine anbieten. */
+    if (fdc_current[0] == FDC_INTERNAL)
+        device_add(&fdc_at_device);
+
     return ret;
 }
 

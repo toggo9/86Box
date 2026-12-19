@@ -111,6 +111,18 @@ nvr_get_days(int month, int year)
     return ret;
 }
 
+/* The day of the week (0 = Sunday) of a Gregorian date, month 1-12. */
+static int
+nvr_weekday(int year, int month, int mday)
+{
+    static const int t[12] = { 0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4 };
+
+    if (month < 3)
+        year--;
+
+    return (year + (year / 4) - (year / 100) + (year / 400) + t[month - 1] + mday) % 7;
+}
+
 /* One more second has passed, update the internal clock. */
 void
 rtc_tick(void)
@@ -122,6 +134,10 @@ rtc_tick(void)
             intclk.tm_min = 0;
             if (++intclk.tm_hour == 24) {
                 intclk.tm_hour = 0;
+                /* The day of the week is a counter of its own on the
+                   MC146818 and its successors (1-7, wrapping), advanced at
+                   midnight with the date and never derived from it. */
+                intclk.tm_wday = (intclk.tm_wday + 1) % 7;
                 if (++intclk.tm_mday == (nvr_get_days(intclk.tm_mon, intclk.tm_year) + 1)) {
                     intclk.tm_mday = 1;
                     if (++intclk.tm_mon == 13) {
@@ -173,8 +189,9 @@ nvr_init(nvr_t *nvr)
     /* Reset the internal clock to 1980/01/01 00:00. When time sync keeps the
        guest's own date, this is the date until the RTC supplies its own. */
     intclk.tm_mday = 1;
-    intclk.tm_mon  = 1;
-    intclk.tm_year = 1980;
+        intclk.tm_mon  = 1;
+        intclk.tm_year = 1980;
+    intclk.tm_wday = nvr_weekday(1980, 1, 1);
     if (time_sync & TIME_SYNC_ENABLED)
         nvr_time_sync();
 
@@ -386,6 +403,10 @@ nvr_time_sync(void)
             tm.tm_mday = 28;
     }
 
+    /* A moved year moves the weekday too. */
+    if (!time_keep_date && ((time_fixed_year != 0) || (time_offset_years != 0)))
+        tm.tm_wday = nvr_weekday(tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday);
+
     nvr_time_set(&tm);
 }
 
@@ -394,23 +415,12 @@ void
 nvr_time_get(void *priv)
 {
     struct tm *tm   = (struct tm *) priv;
-    uint8_t    dom;
-    uint8_t    mon;
-    uint8_t    sum;
-    uint8_t    wd;
-    uint16_t   cent;
-    uint16_t   yr;
 
     tm->tm_sec  = intclk.tm_sec;
     tm->tm_min  = intclk.tm_min;
     tm->tm_hour = intclk.tm_hour;
-    dom         = intclk.tm_mday;
-    mon         = intclk.tm_mon;
-    yr          = (intclk.tm_year % 100);
-    cent        = ((intclk.tm_year - yr) / 100) % 4;
-    sum         = dom + mon + yr + cent;
-    wd          = ((sum + 6) % 7);
-    tm->tm_wday = wd;
+    /* The clock's own day-of-week counter, as the guest set it. */
+    tm->tm_wday = intclk.tm_wday;
     tm->tm_mday = intclk.tm_mday;
     tm->tm_mon  = (intclk.tm_mon - 1);
     tm->tm_year = (intclk.tm_year - 1900);

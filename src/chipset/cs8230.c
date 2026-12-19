@@ -34,6 +34,22 @@ typedef struct cs8230_t {
 } cs8230_t;
 
 static void
+cs8230_shadow_recalc(cs8230_t *dev)
+{
+    mem_set_mem_state_both(0xa0000, 0x10000, (dev->regs[0x18] & 0x01) ? (MEM_READ_INTERNAL | MEM_WRITE_INTERNAL) : (MEM_READ_EXTANY | MEM_WRITE_EXTANY));
+    mem_set_mem_state_both(0xb0000, 0x10000, (dev->regs[0x18] & 0x02) ? (MEM_READ_INTERNAL | MEM_WRITE_INTERNAL) : (MEM_READ_EXTANY | MEM_WRITE_EXTANY));
+
+    for (uint32_t i = 0; i < 7; i++) {
+        if (i < 4)
+            mem_set_mem_state_both(0xc0000 + (i << 14), 0x4000, ((dev->regs[0x19] & (1 << i)) ? MEM_READ_INTERNAL : MEM_READ_EXTANY) | ((dev->regs[0x1a] & (1 << i)) ? MEM_WRITE_INTERNAL : MEM_WRITE_EXTANY));
+        else
+            mem_set_mem_state_both(0xd0000 + ((i - 4) << 16), 0x10000, ((dev->regs[0x19] & (1 << i)) ? MEM_READ_INTERNAL : MEM_READ_EXTANY) | ((dev->regs[0x1a] & (1 << i)) ? MEM_WRITE_INTERNAL : MEM_WRITE_EXTANY));
+    }
+    shadowbios       = !!(dev->regs[0x19] & 0x40);
+    shadowbios_write = !!(dev->regs[0x1a] & 0x40);
+}
+
+static void
 shadow_control(uint32_t addr, uint32_t size, int state)
 {
     switch (state) {
@@ -145,6 +161,31 @@ cs8230_write(uint16_t port, uint8_t val, void *priv)
 }
 
 static void
+cs8230_nokia_write(uint16_t port, uint8_t val, void *priv) /* Temporary here until Shadow RAM is improved? */
+{
+    cs8230_t *cs8230 = (cs8230_t *) priv;
+
+    if (!(port & 1))
+        cs8230->idx = val;
+    else {
+        cs8230->regs[cs8230->idx] = val;
+        switch (cs8230->idx) {
+            case 0x09: /* RAM/ROM Configuration in boot area */
+            case 0x0a:
+            case 0x0b:
+            case 0x0c:
+            case 0x0d:
+            case 0x0e:
+            case 0x0f: /* Address maps */
+                cs8230_shadow_recalc(cs8230);
+                break;
+            default:
+                break;
+        }
+    }
+}
+
+static void
 cs8230_close(void *priv)
 {
     cs8230_t *cs8230 = (cs8230_t *) priv;
@@ -158,6 +199,21 @@ cs8230_init(UNUSED(const device_t *info))
     cs8230_t *cs8230 = (cs8230_t *) calloc(1, sizeof(cs8230_t));
 
     io_sethandler(0x0022, 0x0002, cs8230_read, NULL, NULL, cs8230_write, NULL, NULL, cs8230);
+
+    if (mem_size > 768) {
+        mem_mapping_set_addr(&ram_mid_mapping, 0xa0000, mem_size > 1024 ? 0x60000 : 0x20000 + (mem_size - 768) * 1024);
+        mem_mapping_set_exec(&ram_mid_mapping, ram + 0xa0000);
+    }
+
+    return cs8230;
+}
+
+static void *
+cs8230_nokia_init(UNUSED(const device_t *info))
+{
+    cs8230_t *cs8230 = (cs8230_t *) calloc(1, sizeof(cs8230_t));
+
+    io_sethandler(0x0022, 0x0002, cs8230_read, NULL, NULL, cs8230_nokia_write, NULL, NULL, cs8230);
 
     /* RESET3 "is an active high output to the 80386 and the 80387 when
        either RESET1 or RESET2 is active. It is also activated when a
@@ -182,6 +238,20 @@ const device_t cs8230_device = {
     .flags         = 0,
     .local         = 0,
     .init          = cs8230_init,
+    .close         = cs8230_close,
+    .reset         = NULL,
+    .available     = NULL,
+    .speed_changed = NULL,
+    .force_redraw  = NULL,
+    .config        = NULL
+};
+
+const device_t cs8230_nokia_device = {
+    .name          = "C&T CS8230 (386/AT, Nokia)",
+    .internal_name = "cs8230",
+    .flags         = 0,
+    .local         = 1,
+    .init          = cs8230_nokia_init,
     .close         = cs8230_close,
     .reset         = NULL,
     .available     = NULL,

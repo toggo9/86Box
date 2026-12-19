@@ -3714,6 +3714,10 @@ pcnet_init(const device_t *info)
         dev->maclocal[0] = 0x02; /* 02:07:01 (Racal OID) */
         dev->maclocal[1] = 0x07;
         dev->maclocal[2] = 0x01;
+    } else if (info->local & 0x0200) {
+        dev->maclocal[0] = 0x00; /* 00:80:5F (Compaq OID) */
+        dev->maclocal[1] = 0x80;
+        dev->maclocal[2] = 0x5F;
     } else {
         dev->maclocal[0] = 0x00; /* 00:0C:87 (AMD OID) */
         dev->maclocal[1] = 0x0C;
@@ -4297,6 +4301,20 @@ const device_t pcnet_am79c970_device = {
     .config        = pcnet_pci_config
 };
 
+const device_t pcnet_am79c970_onboard_device = {
+    .name          = "AMD PCnet-PCI",
+    .internal_name = "pcnetpci_970_onboard",
+    .flags         = DEVICE_PCI,
+    .local         = DEV_AM79C970 | 0x0100,
+    .init          = pcnet_init,
+    .close         = pcnet_close,
+    .reset         = NULL,
+    .available     = NULL,
+    .speed_changed = NULL,
+    .force_redraw  = NULL,
+    .config        = pcnet_pci_config
+};
+
 const device_t pcnet_am79c971_device = {
     .name          = "AMD PCnet-FAST",
     .internal_name = "pcnetfast_971",
@@ -4354,5 +4372,23 @@ const device_t pcnet_am79c974_device = {
     .speed_changed = NULL,
     .force_redraw  = NULL,
     .config        = pcnet_scsi_config,
+    .scsi_buses    = pcnet_scsi_buses
+};
+
+/* The PCnet-SCSI soldered onto a system board: the Ethernet side on the
+   board's network IDSEL, the SCSI side on the next free one, and no
+   option ROM of its own, the system ROM carrying the PCscsi BIOS. */
+const device_t pcnet_am79c974_onboard_device = {
+    .name          = "AMD PCnet-SCSI (Am79C974) (On-Board)",
+    .internal_name = "pcnetscsi_onboard",
+    .flags         = DEVICE_PCI,
+    .local         = DEV_AM79C974 | 0x0100 | 0x0200,
+    .init          = pcnet_init,
+    .close         = pcnet_close,
+    .reset         = NULL,
+    .available     = NULL,
+    .speed_changed = NULL,
+    .force_redraw  = NULL,
+    .config        = pcnet_pci_config,
     .scsi_buses    = pcnet_scsi_buses
 };

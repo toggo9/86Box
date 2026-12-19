@@ -39,6 +39,37 @@
 #include <86box/video.h>
 #include <86box/machine.h>
 
+/* P1 Bit 4: 1 = externe Grafikkarte (integrierte Grafik abgeschaltet) */
+uint8_t
+machine_at_dpxe560_p1(void)
+{
+    return machine_generic_p1_handler() | ((gfxcard[0] == VID_INTERNAL) ? 0x00 : 0x10);
+}
+
+int
+machine_at_dpxe560_init(const machine_t *model)
+{
+    int ret;
+
+    ret = bios_load_linear("roms/machines/dpxe560/rompaq.bin",
+                           0x000e0000, 131072, 0);
+
+    if (bios_only || !ret)
+        return ret;
+
+    machine_at_common_init(model);
+
+    if (gfxcard[0] == VID_INTERNAL)
+        device_add(machine_get_vid_device(machine));
+
+    device_add(&ide_isa_device);
+    device_add(&compaq_xe_device);
+    device_add(&compaq_io_xe_device);
+
+    return ret;
+}
+
+
 /* i430LX */
 static const device_config_t v12p_config[] = {
     // clang-format off
@@ -127,6 +158,36 @@ machine_at_v12p_init(const machine_t *model)
 }
 
 int
+machine_at_evolutionvstpci_init(const machine_t *model)
+{
+    int ret;
+
+    ret = bios_load_linear("roms/machines/evolutionvstpci/9200.BIN",
+                           0x000e0000, 131072, 0);
+
+    if (bios_only || !ret)
+        return ret;
+
+    machine_at_common_init(model);
+
+    pci_init(PCI_CONFIG_TYPE_2 | PCI_NO_IRQ_STEERING);
+    pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 0, 0, 0, 0);
+    pci_register_slot(0x0C, PCI_CARD_NORMAL,      1, 2, 3, 4);
+    pci_register_slot(0x0D, PCI_CARD_NORMAL,      2, 3, 4, 1);
+    pci_register_slot(0x0E, PCI_CARD_NORMAL,      3, 4, 1, 2);
+	pci_register_slot(0x0F, PCI_CARD_NORMAL,      4, 1, 2, 3);
+    pci_register_slot(0x02, PCI_CARD_SOUTHBRIDGE, 0, 0, 0, 0);
+    device_add(&i430lx_device);	
+    device_add(&sio_zb_device);	
+    device_add_params(machine_get_kbc_device(machine), (void *) model->kbc_params);
+    device_add(machine_get_ide_device(machine));	
+    device_add_params(&fdc37c6xx_device, (void *) (FDC37C665 | FDC37C6XX_IDE_PRI));
+    device_add(&intel_flash_bxt_device);
+
+    return ret;
+}
+
+int
 machine_at_excaliburpci_init(const machine_t *model)
 {
     int ret;
@@ -146,7 +207,6 @@ machine_at_excaliburpci_init(const machine_t *model)
     pci_register_slot(0x0E, PCI_CARD_NORMAL,      2, 3, 4, 1);
     pci_register_slot(0x0D, PCI_CARD_NORMAL,      3, 4, 1, 2);
     pci_register_slot(0x02, PCI_CARD_SOUTHBRIDGE, 0, 0, 0, 0);
-
     device_add_params(&fdc37c6xx_device, (void *) FDC37C665);
     device_add_params(machine_get_kbc_device(machine), (void *) model->kbc_params);
     device_add(machine_get_ide_device(machine));
@@ -244,6 +304,39 @@ machine_at_p5mp3_init(const machine_t *model)
 }
 
 int
+machine_at_dellxp60_init(const machine_t *model)
+{
+    int ret;
+
+    ret = bios_load_linear_inverted("roms/machines/dellxp60/XP60-A08.ROM",
+                                    0x000e0000, 131072, 0);
+
+    if (bios_only || !ret)
+        return ret;
+
+    machine_at_common_init(model);
+
+    device_add(machine_get_ide_device(machine));
+
+    pci_init(PCI_CONFIG_TYPE_2);
+    pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 0, 0, 0, 0);
+    /* Not: 00, 02, 03, 04, 05, 06, 07, 08, 09, 0A, 0B, 0C, 0D, 0E, 0F. */
+    /* Yes: 01, 10, 11, 12, 13, 14. */
+    pci_register_slot(0x01, PCI_CARD_NORMAL,      1, 3, 2, 4);
+    pci_register_slot(0x04, PCI_CARD_NORMAL,      4, 4, 3, 3);
+    pci_register_slot(0x05, PCI_CARD_NORMAL,      1, 4, 3, 2);
+    pci_register_slot(0x06, PCI_CARD_NORMAL,      2, 1, 3, 4);
+    pci_register_slot(0x02, PCI_CARD_SOUTHBRIDGE, 0, 0, 0, 0);
+    device_add(&i430lx_device);
+    device_add_params(machine_get_kbc_device(machine), (void *) model->kbc_params);
+    device_add(&sio_zb_device);
+    device_add_params(&fdc37c6xx_device, (void *) FDC37C665);
+    device_add(&intel_flash_bxt_ami_device);
+
+    return ret;
+}
+
+int
 machine_at_opti560l_init(const machine_t *model)
 {
     int ret;
@@ -287,8 +380,8 @@ machine_at_award_common_init(const machine_t *model)
     pci_register_slot(0x04, PCI_CARD_NORMAL,      2, 3, 4, 1); /* 04 = Slot 2 */
     pci_register_slot(0x05, PCI_CARD_NORMAL,      3, 4, 1, 2); /* 05 = Slot 3 */
     pci_register_slot(0x06, PCI_CARD_NORMAL,      4, 1, 2, 3); /* 06 = Slot 4 */
-    pci_register_slot(0x07, PCI_CARD_SCSI,        1, 2, 3, 4); /* 07 = SCSI   */
-    pci_register_slot(0x02, PCI_CARD_SOUTHBRIDGE, 0, 0, 0, 0);
+    pci_register_slot(0x01, PCI_CARD_SCSI,        1, 2, 3, 4); /* 07 = SCSI   */
+    pci_register_slot(0x07, PCI_CARD_SOUTHBRIDGE, 0, 0, 0, 0);
 
     if (fdc_current[0] == FDC_INTERNAL)
         device_add(&fdc_at_device);
@@ -497,6 +590,48 @@ machine_at_revenge_init(const machine_t *model)
     return ret;
 }
 
+static const device_config_t m5pi_config[] = {
+    // clang-format off
+    {
+        .name = "bios",
+        .description = "BIOS Version",
+        .type = CONFIG_BIOS,
+        .default_string = "m5pi10r",
+        .default_int = 0,
+        .file_filter = "",
+        .spinner = { 0 }, /*W1*/
+        .bios = {
+            { .name = "PhoenixBIOS 1.03 - M5Pi-02 (02/08/1994)", .internal_name = "m5pi02", .bios_type = BIOS_NORMAL,
+              .files_no = 1, .local = 0, .size = 131072, .files = { "roms/machines/m5pi/M5P-02A.BIN", "" } },
+            { .name = "PhoenixBIOS 1.03 - M5Pi-03 (03/24/1994)", .internal_name = "m5pi03", .bios_type = BIOS_NORMAL,
+              .files_no = 1, .local = 0, .size = 131072, .files = { "roms/machines/m5pi/M5PI-03S.BIN", "" } },
+			{ .name = "PhoenixBIOS 1.03 - M5Pi-05 (05/16/1994)", .internal_name = "m5pi05", .bios_type = BIOS_NORMAL,
+              .files_no = 1, .local = 0, .size = 131072, .files = { "roms/machines/m5pi/M5PI-05.BIN", "" } },
+			{ .name = "PhoenixBIOS 1.03 - M5Pi-09 (09/16/1994)", .internal_name = "m5pi09", .bios_type = BIOS_NORMAL,
+              .files_no = 1, .local = 0, .size = 131072, .files = { "roms/machines/m5pi/M5PI09.BIN", "" } },
+			{ .name = "PhoenixBIOS 1.03 - M5Pi-10R (10/19/1994)", .internal_name = "m5pi10r", .bios_type = BIOS_NORMAL,
+              .files_no = 1, .local = 0, .size = 131072, .files = { "roms/machines/m5pi/M5PI10R.BIN", "" } },
+            { .files_no = 0 }            
+        },
+    },
+    { .name = "", .description = "", .type = CONFIG_END }
+    // clang-format on
+};
+
+const device_t m5pi_device = {
+    .name          = "Micronics M5Pi",
+    .internal_name = "m5pi_device",
+    .flags         = 0,
+    .local         = 0,
+    .init          = NULL,
+    .close         = NULL,
+    .reset         = NULL,
+    .available	   = NULL,
+    .speed_changed = NULL,
+    .force_redraw  = NULL,
+    .config        = m5pi_config
+};
+
 int
 machine_at_m5pi_init(const machine_t *model)
 {
@@ -651,14 +786,112 @@ machine_at_pci58pl_init(const machine_t *model)
     return ret;
 }
 
+int
+machine_at_d818_init(const machine_t *model)
+{
+    int ret;
+
+    ret = bios_load_intel("roms/machines/d818/1008AU0_.BIO", NULL,
+									131072, 1);
+
+    if (bios_only || !ret)
+        return ret;
+
+    machine_at_premiere_common_init(model, 0);
+    device_add(machine_get_ide_device(machine));
+	
+    device_add(&i430lx_device);
+	
+	 if (gfxcard[0] == VID_INTERNAL)
+             device_add(&mach32_pci_device);
+
+    return ret;
+}
+
+int
+machine_at_d841_init(const machine_t *model)
+
+{
+    int ret = 0;
+    const char* fn;
+
+    /* No ROMs available */
+    if (!device_available(model->device))
+        return ret;
+
+    device_context(model->device);
+    fn = device_get_bios_file(machine_get_device(machine), device_get_config_bios("bios_versions"), 0);
+    ret = bios_load_linear(fn, 0x000e0000, 131072, 0);
+    device_context_restore();
+	
+	machine_at_common_init(model);
+
+    device_add(machine_get_ide_device(machine));
+    pci_init(PCI_CONFIG_TYPE_2 | PCI_NO_IRQ_STEERING);
+    pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 0, 0, 0, 0);
+	pci_register_slot(0x01, PCI_CARD_SOUTHBRIDGE, 0, 0, 0, 0); /* Onboard */
+	pci_register_slot(0x03, PCI_CARD_VIDEO,       4, 0, 0, 0); /* Onboard */
+	pci_register_slot(0x0C, PCI_CARD_NORMAL,      1, 3, 2, 4); /* Slot 01 */
+	pci_register_slot(0x0E, PCI_CARD_NORMAL,      2, 1, 3, 4); /* Slot 02 */
+    device_add(&i430lx_device);
+    device_add_params(machine_get_kbc_device(machine), (void *) model->kbc_params);
+    device_add(&sio_zb_device);
+    device_add_params(&fdc37c6xx_device, (void *) FDC37C665);
+	device_add(&intel_flash_bxt_device);
+
+    return ret;
+}
+
+static const device_config_t d841_config[] = {
+    // clang-format off
+    {
+        .name = "bios_versions",
+        .description = "BIOS Versions",
+        .type = CONFIG_BIOS,
+        .default_string = "d841",
+        .default_int = 0,
+        .file_filter = "",
+        .spinner = { 0 }, /*W1*/
+        .bios = {
+            { .name = "Version 1.03 Revision 1.06.841 (11/24/1994)", .internal_name = "d841", .bios_type = BIOS_NORMAL,
+              .files_no = 1, .local = 0, .size = 131072, .files = { "roms/machines/d841/d841.bin", "" } },
+            { .name = "Version 1.03 Revision 1.10.841 (03/05/1996)", .internal_name = "d841_mar96", .bios_type = BIOS_NORMAL,
+              .files_no = 1, .local = 0, .size = 131072, .files = { "roms/machines/d841/d841_mar96.bin", "" } },
+            { .name = "Version 1.03 Revision 1.11.841 (01/27/1997)", .internal_name = "d841_jan97", .bios_type = BIOS_NORMAL,
+              .files_no = 1, .local = 0, .size = 131072, .files = { "roms/machines/d841/d841_jan97.bin", "" } },
+			{ .name = "Version 1.03 Revision 1.12.841 (06/02/1998)", .internal_name = "d841_jun98", .bios_type = BIOS_NORMAL,
+              .files_no = 1, .local = 0, .size = 131072, .files = { "roms/machines/d841/d841_jun98.bin", "" } },		  
+            
+        },
+    },
+    { .name = "", .description = "", .type = CONFIG_END }
+    // clang-format on
+};
+
+
+
+const device_t d841_device = {
+    .name          = "Siemens-Nixdorf PCD-5H/PCI (D841)",
+    .internal_name = "pcd5h_pci60",
+    .flags         = 0,
+    .local         = 0,
+    .init          = NULL,
+    .close         = NULL,
+    .reset         = NULL,
+    .available     = NULL,
+    .speed_changed = NULL,
+    .force_redraw  = NULL,
+    .config        = d841_config
+};
+
 /* OPTi 597 */
 int
 machine_at_excalibur_init(const machine_t *model)
 {
     int ret;
 
-    ret = bios_load_linear_inverted("roms/machines/excalibur/S75P.ROM",
-                                    0x000e0000, 131072, 0);
+    ret = bios_load_linear("roms/machines/excalibur/S75P.ROM",
+                                    0x000f0000, 131072, 0);
 
     if (bios_only || !ret)
         return ret;
@@ -694,7 +927,6 @@ machine_at_pat58pv_init(const machine_t *model)
 
     return ret;
 }
-
 
 int
 machine_at_globalyst330_p5_init(const machine_t *model)
@@ -742,6 +974,7 @@ machine_at_p5vl_init(const machine_t *model)
 
     pci_init(PCI_CONFIG_TYPE_1);
     pci_register_slot(0x10, PCI_CARD_NORTHBRIDGE, 0, 0, 0, 0);
+
     pci_register_slot(0x11, PCI_CARD_NORMAL,       1,  2,  3,  4);
     pci_register_slot(0x12, PCI_CARD_NORMAL,       5,  6,  7,  8);
     pci_register_slot(0x13, PCI_CARD_NORMAL,      9,  10, 11, 12);
@@ -780,7 +1013,6 @@ machine_at_excaliburpci2_init(const machine_t *model)
     pci_register_slot(0x0B, PCI_CARD_NORMAL,      2, 3, 4, 1);
     pci_register_slot(0x0C, PCI_CARD_NORMAL,      3, 4, 1, 2);
     pci_register_slot(0x0D, PCI_CARD_NORMAL,      4, 1, 2, 3);
-
     device_add_params(&fdc37c6xx_device, (void *) FDC37C665);
     device_add_params(machine_get_kbc_device(machine), (void *) model->kbc_params);
     device_add(machine_get_ide_device(machine));
@@ -807,7 +1039,6 @@ machine_at_sp4_common_init(const machine_t *model)
     pci_register_slot(0x0B, PCI_CARD_NORMAL,      2, 3, 4, 1);
     pci_register_slot(0x0A, PCI_CARD_NORMAL,      3, 4, 1, 2);
     pci_register_slot(0x09, PCI_CARD_NORMAL,      4, 1, 2, 3);
-
     device_add(&sis_85c50x_device);
     device_add(machine_get_ide_device(machine));
     device_add_params(machine_get_kbc_device(machine), (void *) model->kbc_params);

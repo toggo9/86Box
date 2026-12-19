@@ -265,24 +265,22 @@ scsi_plan(bus_owner_t owners[SCSI_BUS_MAX], int mach, const int snd[], const int
     memset(owners, 0, SCSI_BUS_MAX * sizeof(bus_owner_t));
 
     /* In the order they start, each taking the next bus: the machine's own
-       SCSI, its sound, the sound cards, the network cards (the PCnet-SCSI),
+       SCSI, its network controller, its sound, the sound cards, the
+       network cards (the PCnet-SCSI),
        the SCSI cards, the USB mass storage device, then the SCSI PC Cards
        in socket order. The machine's own SCSI is only there when the
        Internal entry is chosen for the first card. */
     if ((scsi[0] == SCSI_CARD_INTERNAL) && (m->scsi_device != NULL))
         scsi_plan_take(owners, &next, scsi_plan_buses(m->scsi_device, 1, 1), m->scsi_device, 1, 1);
+    /* The machine's own network controller, added by its init: the
+       on-board PCnet-SCSI of the Compaq Deskpro XL takes a bus. */
+    if ((net[0] == NET_INTERNAL) && (m->net_device != NULL))
+        scsi_plan_take(owners, &next, scsi_plan_buses(m->net_device, 1, 0), m->net_device, 1, 1);
     if ((snd[0] == SOUND_INTERNAL) && (m->snd_device != NULL))
         scsi_plan_take(owners, &next, scsi_plan_buses(m->snd_device, 1, 0), m->snd_device, 1, 1);
     for (int i = 0; i < SOUND_CARD_MAX; i++) {
         if (snd[i] > SOUND_INTERNAL) {
             const device_t *dev = sound_card_getdevice(snd[i]);
-
-            scsi_plan_take(owners, &next, scsi_plan_buses(dev, i + 1, 0), dev, i + 1, 0);
-        }
-    }
-    for (int i = 0; i < NET_CARD_MAX; i++) {
-        if (net[i] > NET_INTERNAL) {
-            const device_t *dev = network_card_getdevice(net[i]);
 
             scsi_plan_take(owners, &next, scsi_plan_buses(dev, i + 1, 0), dev, i + 1, 0);
         }

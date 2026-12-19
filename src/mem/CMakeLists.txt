@@ -17,14 +17,21 @@
 
 add_library(mem OBJECT
     amd_flash.c
+    amd_flash_f002.c
     catalyst_flash.c
+    dp_eep.c
+    dp_flash.c
+    drb_probe.c
+    hp_rombank.c
     ecc.c
     i2c_eeprom.c
+    ibm_flash.c
     intel_flash.c
     intel_flash_e28f0xx.c
     mem.c
     mmu_2386.c
     nmc93cxx.c
+    pc330_flash.c
     pc98_bios_patch.c
     pc98_rom.c
     rom.c
@@ -32,4 +39,6 @@ add_library(mem OBJECT
     smram.c
     spd.c
     sst_flash.c
+    sst_flash_chip.c
+    valiant_flash.c
 )

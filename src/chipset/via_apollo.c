@@ -518,30 +518,20 @@ via_apollo_host_bridge_write(int func, int addr, UNUSED(int len), uint8_t val, v
                         apollo_smram_map(dev, 0, 0x000a0000, 0x00020000, 0);
                         break;
                 }
-            else if (dev->id == VIA_595)
-                switch (val & 0x03) {
-                    case 0x00:
-                        apollo_smram_map(dev, 1, 0x000a0000, 0x00020000, 0);
-                        apollo_smram_map(dev, 0, 0x000a0000, 0x00020000, 0);
-                        break;
-                    case 0x01:
-                        apollo_smram_map(dev, 1, 0x000a0000, 0x00020000, 1);
-                        apollo_smram_map(dev, 0, 0x000a0000, 0x00020000, 0);
-                        break;
-                    case 0x02:
-                        apollo_smram_map(dev, 1, 0x00030000, 0x00020000, 1);
-                        apollo_smram_map(dev, 0, 0x000a0000, 0x00020000, 3);
-                        break;
-                    case 0x03:
-                        apollo_smram_map(dev, 1, 0x000a0000, 0x00020000, 1);
-                        apollo_smram_map(dev, 0, 0x000a0000, 0x00020000, 1);
-                        apollo_smram_map(dev, 1, 0x000a0000, 0x00020000, 3);
-                        apollo_smram_map(dev, 0, 0x000a0000, 0x00020000, 3);
-                        break;
-
-                    default:
-                        break;
-                }
+            else if (dev->id == VIA_595) {
+                /* VT82C595 datasheet, Rx63: bit 1 = SMI redirect to A0000h-BFFFFh,
+                   bit 0 = accesses to A0000h-BFFFFh go to system DRAM instead of the
+                   PCI bus (VGA). In SMM, A0000h-BFFFFh is always DRAM. */
+                if (val & 0x02) {
+                    /* The BIOS keeps its SMI handler (entry at SMBASE+8000h) at B8000h:
+                       SMM cycles to 30000h-3FFFFh go to B0000h-BFFFFh. */
+                    smram_enable(dev->smram, 0x00030000, 0x000b0000, 0x00010000, 0, 1);
+                    mem_set_mem_state_smram_ex(1, 0x00030000, 0x00010000, 1);
+                    flushmmucache();
+                } else
+                    apollo_smram_map(dev, 1, 0x000a0000, 0x00020000, 1);
+                mem_set_mem_state_smram_ex(0, 0x000a0000, 0x00020000, (val & 0x01) ? 1 : 0);
+            }
             else {
                 smram_enable(dev->smram, 0x000a0000, 0x000a0000, 0x00020000,
                              (dev->pci_conf[0x6d] & 0x10) && (dev->pci_conf[0x63] & 0x01),
@@ -625,6 +615,15 @@ via_apollo_host_bridge_write(int func, int addr, UNUSED(int len), uint8_t val, v
                 dev->pci_conf[0x6e] = val;
             else
                 dev->pci_conf[0x6e] = (dev->pci_conf[0x6e] & ~0xb7) | (val & 0xb7);
+            break;
+
+        case 0x6f:
+            if (dev->id == VIA_595) {
+                /* DRAM error status: bits 7 and 3 are write-1-to-clear (the Compaq BIOS
+                   clears them by writing 1s and treats a still-set bit 7 as a fatal error). */
+                dev->pci_conf[0x6f] = (dev->pci_conf[0x6f] & 0x88 & ~val) | (val & ~0x88);
+            } else
+                dev->pci_conf[0x6f] = val;
             break;
 
         case 0x70:
@@ -748,7 +747,7 @@ via_apollo_host_bridge_write(int func, int addr, UNUSED(int len), uint8_t val, v
             if ((dev->id == VIA_693A) || (dev->id == VIA_694))
                 dev->pci_conf[0xad] = (dev->pci_conf[0xad] & ~0x1f) | (val & 0x1f);
             else
-                dev->pci_conf[0xad] = (dev->pci_conf[0xad] & ~0x0f) | (val & 0x0f);
+            dev->pci_conf[0xad] = (dev->pci_conf[0xad] & ~0x0f) | (val & 0x0f);
             break;
 
         case 0xfc:

@@ -20,7 +20,6 @@
 #include "qt_machinestatus.hpp"
 
 #include <QMenu>
-#include <QDir>
 #include <QFile>
 #include <QFileDialog>
 #include <QMessageBox>
@@ -148,14 +147,11 @@ MediaMenu::MediaMenu(QWidget *parent)
     snapshotPaths();
 }
 
-/* Reports a playlist that can't be used, a failed folder mount, or the files a folder mount left out. capacity
-   words FAT_IMAGE_FULL. */
+/* Reports a failed folder mount, or the files a folder mount left out. capacity words FAT_IMAGE_FULL. */
 void
 MediaMenu::reportMount(media_result_t result, const media_status_t &status, const QString &capacity)
 {
-    if (result == MEDIA_ERR_PLAYLIST)
-        QMessageBox::critical(parentWidget, tr("Unable to read file"), tr("The playlist could not be read, or it lists no images."));
-    else if (result == MEDIA_ERR_FOLDER)
+    if (result == MEDIA_ERR_FOLDER)
         QMessageBox::critical(parentWidget, tr("Unable to mount folder or archive"),
                               (status.fat_result == FAT_IMAGE_FULL) ? capacity : folderMountError(status.fat_result));
     else if ((result == MEDIA_OK) && status.left_out)
@@ -218,35 +214,23 @@ currentPath(media_kind_t kind, int id)
     return QString::fromUtf8(media_get_path(kind, id, buf, sizeof(buf)));
 }
 
-static QString
-currentSource(media_kind_t kind, int id)
-{
-    char buf[MAX_IMAGE_PATH_LEN];
-
-    return QString::fromUtf8(media_get_source(kind, id, buf, sizeof(buf)));
-}
-
 void
 MediaMenu::snapshotPaths()
 {
     for (int k = 0; k < MEDIA_KIND_MAX; k++) {
         const auto kind = static_cast<media_kind_t>(k);
-        for (int id = 0; id < media_drive_count(kind); id++) {
-            lastPaths[k][id]   = currentPath(kind, id);
-            lastSources[k][id] = currentSource(kind, id);
-        }
+        for (int id = 0; id < media_drive_count(kind); id++)
+            lastPaths[k][id] = currentPath(kind, id);
     }
 }
 
-/* The image history records what a drive had before each change, wherever the change came from. A set of images
-   counts as what was mounted to get it, so going through it adds nothing. */
+/* The image history records the image a drive had before each change, wherever the change came from. */
 void
 MediaMenu::recordHistory(media_kind_t kind, int id)
 {
-    const QString current = currentSource(kind, id);
-    QString      &last    = lastSources[kind][id];
+    const QString current = currentPath(kind, id);
+    QString      &last    = lastPaths[kind][id];
 
-    lastPaths[kind][id] = currentPath(kind, id);
     if (current != last) {
         mhm.addImageToHistory(id, historyType(kind), last, current);
         last = current;
@@ -288,55 +272,6 @@ MediaMenu::updateMenu(media_kind_t kind, int id)
     }
 }
 
-/* Adds the group of entries that go through a multi-disk set. The set is read again each time the menu opens, as
-   files may have come or gone. */
-void
-MediaMenu::addStepActions(QMenu *menu, media_kind_t kind, int id, const QIcon &icon)
-{
-    nextActions[kind][id]     = menu->addAction(icon, QString(), [this, kind, id]() { stepImage(kind, id, 1); });
-    previousActions[kind][id] = menu->addAction(icon, QString(), [this, kind, id]() { stepImage(kind, id, -1); });
-    menu->addSeparator();
-    connect(menu, &QMenu::aboutToShow, this, [this, kind, id] {
-        media_refresh_series(kind, id);
-        updateStepActions(kind, id);
-    });
-}
-
-void
-MediaMenu::updateStepActions(media_kind_t kind, int id)
-{
-    const bool disc   = (kind == MEDIA_CDROM);
-    const auto update = [kind, id](QAction *action, int dir, QString text) {
-        char path[MAX_IMAGE_PATH_LEN];
-
-        if (action == nullptr)
-            return;
-        const bool found = media_get_adjacent(kind, id, dir, path, sizeof(path));
-        if (found)
-            text += QStringLiteral(" (%1)").arg(QFileInfo(QString::fromUtf8(path)).fileName().replace('&', "&&"));
-        action->setEnabled(found);
-        action->setText(text);
-    };
-
-    update(nextActions[kind].value(id), 1, disc ? tr("Nex&t disc") : tr("Nex&t disk"));
-    update(previousActions[kind].value(id), -1, disc ? tr("Pre&vious disc") : tr("Pre&vious disk"));
-}
-
-void
-MediaMenu::stepImage(media_kind_t kind, int id, int dir)
-{
-    media_status_t       status;
-    const media_result_t result = media_step(kind, id, dir, &status);
-
-    /* Nothing was mounted, so nothing was announced; the file went away while the menu was open. */
-    if (result == MEDIA_ERR_NO_ADJACENT)
-        updateStepActions(kind, id);
-
-    /* As the other mounts of each kind do. */
-    if (kind == MEDIA_FLOPPY)
-        reportMount(result, status, tr("The contents exceed the capacity of the configured floppy drive."));
-}
-
 void
 MediaMenu::mediaChanged()
 {
@@ -359,23 +294,15 @@ MediaMenu::refresh(QMenu *parentMenu)
 {
     /* Record the changes still queued while the old menus exist; the new menus show the rest. A settings
        change replaces the drives' images without being a media change, so start the history over from
-       what is in the drives now. The set of images a drive goes through starts over too if it has another
-       image; a drive that was emptied keeps it, as after an eject. */
+       what is in the drives now. */
     for (int k = 0; k < MEDIA_KIND_MAX; k++) {
         const auto kind = static_cast<media_kind_t>(k);
         uint32_t   mask = media_take_changed(kind);
 
-        for (int id = 0; id < media_drive_count(kind); id++, mask >>= 1) {
+        for (int id = 0; mask != 0; id++, mask >>= 1) {
             if (mask & 1)
                 recordHistory(kind, id);
-
-            /* The drivers and the configuration don't agree on the separators. */
-            const QString current = QDir::fromNativeSeparators(currentPath(kind, id));
-            if (!current.isEmpty() && (current != QDir::fromNativeSeparators(lastPaths[kind][id])))
-                media_reset_series(kind, id);
         }
-        nextActions[k].clear();
-        previousActions[k].clear();
     }
     snapshotPaths();
 
@@ -457,7 +384,6 @@ MediaMenu::refresh(QMenu *parentMenu)
         floppyExportPos = menu->children().count();
         menu->addAction(getIconWithIndicator(img_icon, pixmap_size, QIcon::Normal, Export), tr("E&xport to 86F…"), [this, i]() { floppyExportTo86f(i); });
         menu->addSeparator();
-        addStepActions(menu, MEDIA_FLOPPY, i, getIconWithIndicator(img_icon, pixmap_size, QIcon::Normal, Browse));
         floppyEjectPos = menu->children().count();
         menu->addAction(getIconWithIndicator(img_icon, pixmap_size, QIcon::Normal, Eject), tr("E&ject"), [this, i]() { floppyEject(i); });
         floppyMenus[i] = menu;
@@ -573,7 +499,6 @@ MediaMenu::refresh(QMenu *parentMenu)
         }
         menu->addSeparator();
 #endif
-        addStepActions(menu, MEDIA_CDROM, i, getIconWithIndicator(img_icon, pixmap_size, QIcon::Normal, Browse));
         cdromEjectPos[i] = menu->children().count();
         menu->addAction(tr("E&ject"), [this, i]() { cdromEject(i); })->setCheckable(false);
         cdromMenus[i] = menu;
@@ -920,7 +845,7 @@ MediaMenu::floppySelectImage(int i, bool wp)
         QString(),
         getMediaOpenDirectory(),
         tr("All images") %
-        util::DlgFilter(QStringList({ "0??","1??","??0","86f","bin","cq?","d??","flp","hdm","im?","json","pfi","pri","psi","raw","scp","td0","*fd?","mfm","xdf","m3u" }) + archive_extensions) %
+        util::DlgFilter(QStringList({ "0??","1??","??0","86f","bin","cq?","d??","flp","hdm","im?","json","pfi","pri","psi","raw","scp","td0","*fd?","mfm","xdf" }) + archive_extensions) %
         tr("Advanced sector images") %
         util::DlgFilter({ "imd","json","psi","td0" }) %
         tr("Basic sector images") %
@@ -931,8 +856,6 @@ MediaMenu::floppySelectImage(int i, bool wp)
         util::DlgFilter({ "86f","mfm","pri" }) %
         tr("Archives") %
         util::DlgFilter(archive_extensions) %
-        tr("Playlists") %
-        util::DlgFilter({ "m3u" }) %
         tr("All files") %
         util::DlgFilter({ "*" }, true));
 
@@ -988,7 +911,6 @@ MediaMenu::floppyUpdateMenu(int i)
     ejectMenu->setEnabled(!name.isEmpty());
     ejectMenu->setText(name.isEmpty() ? tr("E&ject") : tr("E&ject %1").arg(fi.fileName()));
     exportMenu->setEnabled(!name.isEmpty() && !drv->folder_image);
-    updateStepActions(MEDIA_FLOPPY, i);
 
     for (int slot = 0; slot < MAX_PREV_IMAGES; slot++) {
         updateImageHistory(i, slot, ui::MediaType::Floppy);
@@ -1018,11 +940,7 @@ MediaMenu::cdromMute(int i)
 void
 MediaMenu::cdromMount(int i, const QString &filename)
 {
-    media_status_t       status;
-    const media_result_t result = media_mount(MEDIA_CDROM, i, filename.toUtf8().constData(), 0, &status);
-
-    /* No folder is turned into an image here, so there is no capacity to exceed. */
-    reportMount(result, status, QString());
+    media_mount(MEDIA_CDROM, i, filename.toUtf8().constData(), 0, nullptr);
 }
 
 void
@@ -1047,12 +965,12 @@ MediaMenu::cdromMount(int i, int dir, const QString &arg)
         }
     }
     else {
-        QString filter = tr("CD-ROM images") % util::DlgFilter(QStringList({ "iso", "cue", "toc", "ccd", "mds", "mdx", "b5t", "b6t", "nrg", "aaruf", "aaruformat", "aif", "chd", "m3u" }));
+        QString filter = tr("CD-ROM images") % util::DlgFilter(QStringList({ "iso", "cue", "toc", "ccd", "mds", "mdx", "b5t", "b6t", "nrg", "aaruf", "aaruformat", "aif", "chd" }));
         if (cdrom_is_dvd(cdrom[i].type))
             filter += tr("DVD-RAM images") % util::DlgFilter({ "dvdram", "iso", "vhd", "qcow2" });
         if (cdrom_is_pd(cdrom[i].type))
             filter += tr("PD cartridge images") % util::DlgFilter({ "pd", "pdi", "img" });
-        filter += tr("Archives") % util::DlgFilter(archive_extensions) % tr("Playlists") % util::DlgFilter({ "m3u" }) % tr("All files") % util::DlgFilter({ "*" }, true);
+        filter += tr("Archives") % util::DlgFilter(archive_extensions) % tr("All files") % util::DlgFilter({ "*" }, true);
 
         filename = QFileDialog::getOpenFileName(parentWidget, QString(),
                                                 getMediaOpenDirectory(), filter);
@@ -1518,7 +1436,6 @@ MediaMenu::cdromUpdateMenu(int i)
     }
     ejectMenu->setIcon(getIconWithIndicator(menu_icon, pixmap_size, QIcon::Normal, Eject));
     ejectMenu->setText(name.isEmpty() ? tr("E&ject") : tr("E&ject %1").arg(menu_item_name));
-    updateStepActions(MEDIA_CDROM, i);
 
     for (int slot = 0; slot < MAX_PREV_IMAGES; slot++)
         updateImageHistory(i, slot, ui::MediaType::Optical);

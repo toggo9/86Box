@@ -58,7 +58,96 @@
 #include <86box/ioapic_routes.h>
 #include "cpu.h"
 
-static const device_config_t at_54tdp_config[] = {
+#define DPXL_CARD_430LX   0
+#define DPXL_CARD_TRIFLEX 1
+#define DPXL_CARD_486     2
+#define DPXL_CARD_PPRO    3
+
+static int
+machine_at_deskproxl_common_init(const machine_t *model, int card)
+{
+    int ret;
+
+    ret = bios_load_linear("roms/machines/deskproxl/rompaq.bin",
+                           0x000e0000, 131072, 0);
+
+    if (bios_only || !ret)
+        return ret;
+
+    machine_at_common_init(model);
+
+    if (card == DPXL_CARD_PPRO) {
+        /* The Pentium Pro board's 82454 bridge only knows configuration
+           mechanism #1; the system ROM looks for it at device 19h. */
+        pci_init(PCI_CONFIG_TYPE_1);
+        pci_register_slot(0x19, PCI_CARD_NORTHBRIDGE,     0, 0, 0, 0);
+        pci_register_slot(0x14, PCI_CARD_NORTHBRIDGE_SEC, 0, 0, 0, 0);
+    } else {
+        pci_init(PCI_CONFIG_TYPE_2);
+        pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 0, 0, 0, 0);
+    }
+    pci_register_slot(0x0b, PCI_CARD_NETWORK,     2, 2, 2, 2); /* On-board Am79C974 Ethernet */
+    pci_register_slot(0x0c, PCI_CARD_NORMAL,      1, 1, 1, 1); /* On-board Am79C974 SCSI */
+    pci_register_slot(0x0d, PCI_CARD_NORMAL,      7, 8, 7, 8); /* Slot 5 */
+    pci_register_slot(0x0e, PCI_CARD_NORMAL,      5, 6, 5, 6); /* Slot 4 */
+    pci_register_slot(0x0f, PCI_CARD_SOUTHBRIDGE, 0, 0, 0, 0); /* EISA/PCI bridge */
+
+    /* The system ROM tells the processor boards apart by their bridge
+       (F000:C500h): 8086:0483h, 8086:04A3h, 0E11:1000h or 8086:84C4h. */
+    switch (card) {
+        case DPXL_CARD_486:
+            device_add(&i420zx_device);
+            break;
+        case DPXL_CARD_TRIFLEX:
+            device_add(&cpq_cmc_xl_device);
+            break;
+        case DPXL_CARD_PPRO:
+            device_add(&i450kx_drl_device);
+            break;
+        default:
+            device_add(&i430lx_device);
+            break;
+    }
+    device_add(&compaq_xl_device);
+    if (card == DPXL_CARD_PPRO)
+        device_add(&compaq_xl_pboard_device);
+    device_add(&compaq_io_xl_device);
+    /* 128 KB flash ROM with +12 V programming voltage (TRG 5.9). */
+    device_add(&intel_28f010_flash_device);
+
+    /* The Am79C974 has to come first, so that its SCSI half gets 0Ch. */
+    if ((net_cards_conf[0].device_num == NET_INTERNAL) && machine_get_net_device(machine))
+        device_add(machine_get_net_device(machine));
+
+    return ret;
+}
+
+int
+machine_at_deskproxl_init(const machine_t *model)
+{
+    return machine_at_deskproxl_common_init(model, DPXL_CARD_430LX);
+}
+
+int
+machine_at_deskproxl5_init(const machine_t *model)
+{
+    return machine_at_deskproxl_common_init(model, DPXL_CARD_TRIFLEX);
+}
+
+int
+machine_at_deskproxl4_init(const machine_t *model)
+{
+    return machine_at_deskproxl_common_init(model, DPXL_CARD_486);
+}
+
+int
+machine_at_deskproxl6_init(const machine_t *model)
+{
+    return machine_at_deskproxl_common_init(model, DPXL_CARD_PPRO);
+}
+
+
+static const device_config_t at_d823_config[] = {
     // clang-format off
     /* Whether a machine that has never had the configuration utility run
        on it starts with an empty but well formed EISA store, the way one
@@ -67,7 +156,7 @@ static const device_config_t at_54tdp_config[] = {
        kept: this decides the starting point and nothing else. */
     {
         .name           = "auto_eisa_config",
-        .description    = "Initialize EISA configuration store",
+        .description    = "Initialise EISA configuration store",
         .type           = CONFIG_BINARY,
         .default_string = NULL,
         .default_int    = 1,
@@ -80,128 +169,7 @@ static const device_config_t at_54tdp_config[] = {
     // clang-format on
 };
 
-const device_t at_54tdp_device = {
-    .name          = "AIR 54TDP",
-    .internal_name = "54tdp_device",
-    .flags         = 0,
-    .local         = 0,
-    .init          = NULL,
-    .close         = NULL,
-    .reset         = NULL,
-    .available     = NULL,
-    .speed_changed = NULL,
-    .force_redraw  = NULL,
-    .config        = at_54tdp_config
-};
-
-int
-machine_at_54tdp_init(const machine_t *model)
-{
-    int ret;
-
-    /* Two builds of the same BIOS exist: 1.03 for one processor and 1.51
-       for two. This machine is the uniprocessor one, so it gets 1.03;
-       nothing here would know what to do with the second socket. */
-    ret = bios_load_linear("roms/machines/54tdp/54tdp103.rom",
-                           0x000e0000, 131072, 0);
-
-    if (bios_only || !ret)
-        return ret;
-
-    machine_at_common_init(model);
-
-    pci_init(PCI_CONFIG_TYPE_1);
-    pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 0, 0, 0, 0);
-    /* The bridge sits where a south bridge would, because on this board
-       it is one. */
-    pci_register_slot(0x07, PCI_CARD_SOUTHBRIDGE, 0, 0, 0, 0);
-    /* The on-board SCSI, then the four slots. */
-    /* The BIOS only ever routes PIRQC and PIRQD, and it programs them
-       the other way round from what this table used to assume: PIRQC to
-       IRQ 11 and PIRQD to IRQ 10 (the ESC's route registers in a POST
-       trace read 60h..63h = 80 80 0B 0A). The on-board SCSI is on IRQ 10
-       on the real board -- lspci shows 00:08.0 at irq 10 -- and the BIOS
-       tells the operating system so, so its INTA is PIRQD. With it on
-       PIRQC the chip raised IRQ 11 while Windows 2000 had its handler on
-       IRQ 10: every command on the on-board bus completed unnoticed and
-       was reset after the driver's timeout, eight seconds at a time. */
-    /* The rest is what the BIOS itself reports through its PCI IRQ
-       routing table (INT 1Ah, B10Eh, as PCIREG prints it): the on-board
-       SCSI at 08h with INTA alone, and four slots at 09h to 0Ch -- slot 4
-       down to slot 1 -- each one a rotation of the last. There is no
-       device 0Dh on this board: a card put there had no routing at all. */
-    pci_register_slot(0x08, PCI_CARD_SCSI,   4, 0, 0, 0); /* Onboard */
-    pci_register_slot(0x09, PCI_CARD_NORMAL, 2, 3, 4, 1); /* Slot 4 */
-    pci_register_slot(0x0a, PCI_CARD_NORMAL, 3, 4, 1, 2); /* Slot 3 */
-    pci_register_slot(0x0b, PCI_CARD_NORMAL, 4, 1, 2, 3); /* Slot 2 */
-    pci_register_slot(0x0c, PCI_CARD_NORMAL, 1, 2, 3, 4); /* Slot 1 */
-
-    /* Four EISA slots. */
-    eisa_init(4);
-
-    device_add_params(machine_get_kbc_device(machine), (void *) model->kbc_params);
-
-    device_add(&i430hx_device);
-    device_add(&pceb_device);
-    device_add(&esc_device);
-    device_add(&fdc37c669_device);
-
-    /* The board identifier the BIOS reads out of the ESC. */
-    esc_set_board_id("AIR", 0x0901, 0);
-    /* The Adaptec soldered to the board, as the firmware records it. */
-    esc_set_embedded_id("ADP", 0x7880, 0);
-
-    /* The Adaptec is not optional on this board: it is soldered to it,
-       and the system BIOS carries its option ROM. */
-    if ((scsi_card_current[0] == SCSI_CARD_INTERNAL) && machine_get_scsi_device(machine))
-        device_add(machine_get_scsi_device(machine));
-
-    /* This board takes two processors and its firmware says so, but the
-       APIC in the ESC has nowhere to deliver a message: there is no local
-       APIC here. An operating system that believes the table and routes
-       its interrupts through the APIC therefore loses them -- the mouse
-       first, because nothing else needs IRQ 12. Blanking the table is what
-       the other dual-capable Socket 7 boards do. The firmware is AMI, whose
-       last POST code before booting is 00, not Award's FF. */
-    device_add(&ioapic_ami_device);
-
-    /* The firmware lives in a Winbond W29C011A, and some of what setup
-       stores goes back into it rather than into CMOS. Without a flash part
-       here those writes land on read-only memory and are lost. */
-    device_add(&winbond_flash_w29c011a_device);
-
-    return ret;
-}
-
-static const device_config_t d823_config[] = {
-    // clang-format off
-    {
-        .name           = "bios",
-        .description    = "BIOS Version",
-        .type           = CONFIG_BIOS,
-        .default_string = "d823_112",
-        .default_int    = 0,
-        .file_filter    = NULL,
-        .spinner        = { 0 },
-        .selection      = { { 0 } },
-        .bios           = {
-            {
-                .name          = "PhoenixBIOS 4.0 - Revision 1.12.823",
-                .internal_name = "d823_112",
-                .bios_type     = BIOS_NORMAL,
-                .files_no      = 1,
-                .local         = 0,
-                .size          = 131072,
-                .files         = { "roms/machines/d823/d823_112.bin", "" }
-            },
-            { .files_no = 0 }
-        }
-    },
-    { .name = "", .description = "", .type = CONFIG_END }
-    // clang-format on
-};
-
-const device_t d823_device = {
+const device_t at_d823_device = {
     .name          = "Siemens-Nixdorf D823",
     .internal_name = "d823_device",
     .flags         = 0,
@@ -212,40 +180,19 @@ const device_t d823_device = {
     .available     = NULL,
     .speed_changed = NULL,
     .force_redraw  = NULL,
-    .config        = d823_config
+    .config        = at_d823_config
 };
 
-/* The Siemens-Nixdorf D823: a 430NX board with the PCEB and ESC, two
-   Socket 5s, four EISA slots, three PCI and one ISA, and a PC Technology
-   RZ1000 for its IDE. Everything below is what the technical manual
-   (A26361-D823-Z120-1-7619) and the v1.12 firmware say:
-
-   - The firmware reaches PCI configuration space by mechanism #2 (ports
-     C000h up) and names three on-board functions there: the PCMC at 0,
-     the PCEB at 1 and the IDE chip at 2, whose table (F000:24F9) sets its
-     BARs to the compatibility addresses, 1F0h, 3F4h, 170h and 374h, and its
-     timing registers at 40h-4Fh -- the RZ1000's layout.
-   - It runs empty initialisation tables against devices 0Dh, 0Eh and 0Fh,
-     the three slots, with INTA, INTB and INTC the primary pin of slots 1,
-     2 and 3 (manual, PCI Device Configuration).
-   - It writes the ESC's EISA identifier itself (table at F000:2445,
-     50h-53h = 4D C9 EE 11, "SNI" EE1 revision 1), and points general
-     purpose chip select 0 at 0C90h, where the board's switch block S500
-     answers: bit 0 of 0C91h is switch 1, recovery mode, and an open
-     switch reads as one. */
 int
 machine_at_d823_init(const machine_t *model)
 {
-    int         ret = 0;
-    const char *fn;
+    int ret;
 
-    if (!device_available(model->device))
-        return ret;
-
-    device_context(model->device);
-    fn  = device_get_bios_file(machine_get_device(machine), device_get_config_bios("bios"), 0);
-    ret = bios_load_linear(fn, 0x000e0000, 131072, 0);
-    device_context_restore();
+    /* Two builds of the same BIOS exist: 1.03 for one processor and 1.51
+       for two. This machine is the uniprocessor one, so it gets 1.03;
+       nothing here would know what to do with the second socket. */
+    ret = bios_load_linear("roms/machines/d823/omf.bin",
+                           0x000e0000, 131072, 0);
 
     if (bios_only || !ret)
         return ret;
@@ -262,7 +209,7 @@ machine_at_d823_init(const machine_t *model)
     pci_register_slot(0x0e, PCI_CARD_NORMAL,      2, 3, 4, 1); /* Slot 2 */
     pci_register_slot(0x0d, PCI_CARD_NORMAL,      3, 4, 1, 2); /* Slot 3 */
 
-    /* Four EISA slots, and the one ISA slot beside them. */
+    /* Four EISA slots. */
     eisa_init(4);
 
     device_add_params(machine_get_kbc_device(machine), (void *) model->kbc_params);
@@ -270,26 +217,68 @@ machine_at_d823_init(const machine_t *model)
     device_add(&i430nx_device);
     device_add(&pceb_device);
     device_add(&esc_device);
+	device_add(machine_get_ide_device(machine));
     device_add_params(&fdc37c6xx_device, (void *) FDC37C665);
-    device_add(machine_get_ide_device(machine));
 
-    /* What the firmware writes into the ESC's identifier registers anyway,
-       so that anything reading the slots before it has run sees the board. */
-    esc_set_board_id("SNI", 0xee11, 0);
+    /* The board identifier the BIOS reads out of the ESC. */
+    esc_set_board_id("SNI", 0xEE11, 0);
 
-    /* 128 KB of flash with a boot block at the top: switch 1 of S500 runs
-       a "second, non-erasable rudimentary BIOS" from it. The part is the
-       28F001BX-T, the first of the devices Siemens's FLASHBIO knows. It is
-       also where the EISA configuration lives: the firmware keeps it in the
-       second 4 KB parameter block, at FFFFD000h, erasing and programming it
-       itself with the BIOS write enable in ESC register 43h bit 3. It never
-       touches the ESC's configuration RAM (no access to 0C00h), so this
-       board has no EISA configuration store option; the CMOS is the plain
-       128-byte AT one, with the EISA status in byte 33h. */
+    /* This board takes two processors and its firmware says so, but the
+       APIC in the ESC has nowhere to deliver a message: there is no local
+       APIC here. An operating system that believes the table and routes
+       its interrupts through the APIC therefore loses them -- the mouse
+       first, because nothing else needs IRQ 12. Blanking the table is what
+       the other dual-capable Socket 7 boards do. */
+    device_add(&ioapic_device);
+
     device_add(&intel_flash_bxt_device);
 
     return ret;
 }
+
+int
+machine_at_d963_init(const machine_t *model)
+{
+    int ret;
+
+    ret = bios_load_linear("roms/machines/d963/BIOS.ROM",
+                           0x00080000, 524288, 0);
+
+    if (bios_only || !ret)
+        return ret;
+
+    machine_at_common_init(model);
+    device_add_params(machine_get_kbc_device(machine), (void *) model->kbc_params);
+
+    pci_init(PCI_CONFIG_TYPE_1);
+    pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 0, 0, 0, 0);
+    pci_register_slot(0x01, PCI_CARD_SOUTHBRIDGE, 0, 0, 0, 0);
+    pci_register_slot(0x03, PCI_CARD_BRIDGE,      0, 0, 0, 0);
+    pci_register_slot(0x02, PCI_CARD_VIDEO,       4, 0, 0, 0);
+    pci_register_slot(0x11, PCI_CARD_NORMAL,      2, 3, 4, 1);
+    pci_register_slot(0x12, PCI_CARD_NORMAL,      3, 4, 1, 2);
+    pci_register_slot(0x13, PCI_CARD_NORMAL,      4, 1, 2, 3);
+	pci_register_slot(0x14, PCI_CARD_NORMAL,      4, 1, 2, 3);
+
+    device_add(&i430hx_device);
+    device_add(&pceb_device);
+    device_add(&esc_device);
+	
+	/* Four EISA slots. */
+    eisa_init(4);
+	
+    esc_set_apmc_smi(0); /* das BIOS laedt keinen SMM-Handler; B2h bleibt ohne SMI */
+    device_add_params(&fdc37c6xx_device, (void *) FDC37C665);
+    device_add(&d963_fdc_device);
+    device_add(&amd_flash_29f040_device);
+	
+	esc_set_board_id("SNI", 0xFD11, 0);
+
+    device_add(&d963_asic_device);
+
+    return ret;
+}
+
 
 static const device_config_t td3_config[] = {
     // clang-format off
@@ -402,53 +391,24 @@ machine_at_td3_init(const machine_t *model)
 static const device_config_t m5pe_config[] = {
     // clang-format off
     {
-        .name           = "bios",
-        .description    = "BIOS Version",
-        .type           = CONFIG_BIOS,
-        .default_string = "m5pe",
-        .default_int    = 0,
-        .file_filter    = NULL,
-        .spinner        = { 0 },
-        .selection      = { { 0 } },
-        .bios           = {
-            {
-                .name          = "PhoenixBIOS for Pentium 1.00 - Revision M5PE-01 (No PS/2 mouse support)",
-                .internal_name = "m5pe_01",
-                .bios_type     = BIOS_NORMAL,
-                .files_no      = 1,
-                .local         = 0,
-                .size          = 131072,
-                .files         = { "roms/machines/m5pe/M5PE_01.BIN", "" }
-            },
-            {
-                .name          = "PhoenixBIOS for Pentium 1.00 - Revision M5PE-03 (No PS/2 mouse support)",
-                .internal_name = "m5pe_03",
-                .bios_type     = BIOS_NORMAL,
-                .files_no      = 1,
-                .local         = 0,
-                .size          = 131072,
-                .files         = { "roms/machines/m5pe/M5PE_03.BIN", "" }
-            },
-            {
-                .name          = "PhoenixBIOS for Pentium 1.00 - Revision M5PE-06 (No PS/2 mouse support)",
-                .internal_name = "m5pe",
-                .bios_type     = BIOS_NORMAL,
-                .files_no      = 1,
-                .local         = 0,
-                .size          = 131072,
-                .files         = { "roms/machines/m5pe/M5PE_06.BIN", "" }
-            },
-            {
-                .name          = "PhoenixBIOS for Pentium 1.00 - Revision M5PE-T53 (IBM)",
-                .internal_name = "m5pe_t53",
-                .bios_type     = BIOS_NORMAL,
-                .files_no      = 1,
-                .local         = 0,
-                .size          = 131072,
-                .files         = { "roms/machines/m5pe/M5PE_T53.BIN", "" }
-            },
-            { .files_no = 0 }
-        }
+        .name = "bios",
+        .description = "BIOS Version",
+        .type = CONFIG_BIOS,
+        .default_string = "m5pe03",
+        .default_int = 0,
+        .file_filter = "",
+        .spinner = { 0 }, /*W1*/
+        .bios = {
+            { .name = "PhoenixBIOS 1.00 EISA - M5PE-01", .internal_name = "m5pe01", .bios_type = BIOS_NORMAL,
+              .files_no = 1, .local = 0, .size = 131072, .files = { "roms/machines/m5pe/M5PE_01.BIN", "" } },
+            { .name = "PhoenixBIOS 1.00 EISA - M5PE-03", .internal_name = "m5pe03", .bios_type = BIOS_NORMAL,
+              .files_no = 1, .local = 0, .size = 131072, .files = { "roms/machines/m5pe/M5PE_03.BIN", "" } },
+			{ .name = "PhoenixBIOS 1.00 EISA - M5PE-06", .internal_name = "m5pe06", .bios_type = BIOS_NORMAL,
+              .files_no = 1, .local = 0, .size = 131072, .files = { "roms/machines/m5pe/M5PE_06.BIN", "" } },
+			{ .name = "PhoenixBIOS 1.00 EISA - M5PE-T53 (IBM PC Server 300)", .internal_name = "pcserv300", .bios_type = BIOS_NORMAL,
+              .files_no = 1, .local = 0, .size = 131072, .files = { "roms/machines/m5pe/M5PE_T53.BIN", "" } },
+            { .files_no = 0 }            
+        },
     },
     { .name = "", .description = "", .type = CONFIG_END }
     // clang-format on
@@ -462,7 +422,7 @@ const device_t m5pe_device = {
     .init          = NULL,
     .close         = NULL,
     .reset         = NULL,
-    .available     = NULL,
+    .available	   = NULL,
     .speed_changed = NULL,
     .force_redraw  = NULL,
     .config        = m5pe_config
@@ -470,6 +430,115 @@ const device_t m5pe_device = {
 
 int
 machine_at_m5pe_init(const machine_t *model)
+{
+    int ret = 0;
+    const char* fn;
+
+    /* No ROMs available */
+    if (!device_available(model->device))
+        return ret;
+
+    device_context(model->device);
+    fn = device_get_bios_file(machine_get_device(machine), device_get_config_bios("bios"), 0);
+    ret = bios_load_linear_inverted(fn, 0x000e0000, 131072, 0);
+    device_context_restore();
+
+    machine_at_common_init(model);
+
+    pci_init(PCI_CONFIG_TYPE_2 | PCI_NO_IRQ_STEERING);
+    pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 0, 0, 0, 0);
+    pci_register_slot(0x01, PCI_CARD_IDE,         0, 0, 0, 0);
+    pci_register_slot(0x0f, PCI_CARD_NORMAL,      1, 2, 3, 4);
+    pci_register_slot(0x0c, PCI_CARD_NORMAL,      2, 3, 4, 1);
+    pci_register_slot(0x0b, PCI_CARD_NORMAL,      3, 4, 1, 2);
+    pci_register_slot(0x02, PCI_CARD_SOUTHBRIDGE, 0, 0, 0, 0);
+    device_add(&i430lx_device);	
+    device_add(&pceb_device);	
+	device_add(&esc_device);
+    device_add_params(machine_get_kbc_device(machine), (void *) model->kbc_params);
+    device_add(machine_get_ide_device(machine));	
+    device_add_params(&fdc37c6xx_device, (void *) (FDC37C665 | FDC37C6XX_IDE_PRI));
+    device_add(&intel_flash_bxt_ami_device);
+	
+	eisa_init(6);
+	
+	esc_set_board_id("MIC", 0x0005, 0);
+
+    return ret;
+}
+
+static const device_config_t m54pe_config[] = {
+    // clang-format off
+    {
+        .name           = "bios",
+        .description    = "BIOS Version",
+        .type           = CONFIG_BIOS,
+        .default_string = "m54pe",
+        .default_int    = 0,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = { { 0 } },
+        .bios           = {
+            {
+                .name          = "PhoenixBIOS 4.04 (Micronics)",
+                .internal_name = "m54pe",
+                .bios_type     = BIOS_NORMAL,
+                .files_no      = 1,
+                .local         = 0,
+                .size          = 131072,
+                .files         = { "roms/machines/m54pe/IST.BIN", "" }
+            },
+			
+			{
+                .name          = "PhoenixBIOS 4.04 (Micron OEM)",
+                .internal_name = "m54pe_micron",
+                .bios_type     = BIOS_NORMAL,
+                .files_no      = 1,
+                .local         = 0,
+                .size          = 131072,
+                .files         = { "roms/machines/m54pe/M54PE04M.ROM", "" }
+            },
+			{
+                .name          = "PhoenixBIOS 4.04 - Version 16T3B (IBM PC Server 320)",
+                .internal_name = "m54pe_ibm",
+                .bios_type     = BIOS_NORMAL,
+                .files_no      = 1,
+                .local         = 0,
+                .size          = 131072,
+                .files         = { "roms/machines/m54pe/BIOS.ROM", "" }
+            },
+			{
+                .name          = "PhoenixBIOS 4.04 - Version 16T3C (IBM PC Server 520)",
+                .internal_name = "m54pe_ibm1",
+                .bios_type     = BIOS_NORMAL,
+                .files_no      = 1,
+                .local         = 0,
+                .size          = 131072,
+                .files         = { "roms/machines/m54pe/BIOS1.ROM", "" }
+            },
+            { .files_no = 0 }
+        }
+    },
+    { .name = "", .description = "", .type = CONFIG_END }
+    // clang-format on
+};
+
+const device_t m54pe_device = {
+    .name          = "Micronics M54Pe",
+    .internal_name = "m54pe_device",
+    .flags         = 0,
+    .local         = 0,
+    .init          = NULL,
+    .close         = NULL,
+    .reset         = NULL,
+    .available     = NULL,
+    .speed_changed = NULL,
+    .force_redraw  = NULL,
+    .config        = m54pe_config
+};
+
+int
+machine_at_m54pe_init(const machine_t *model)
 {
     int         ret = 0;
     const char *fn;
@@ -479,7 +548,7 @@ machine_at_m5pe_init(const machine_t *model)
 
     device_context(model->device);
     fn  = device_get_bios_file(machine_get_device(machine), device_get_config_bios("bios"), 0);
-    ret = bios_load_linear_inverted(fn, 0x000e0000, 131072, 0);
+    ret = bios_load_linear(fn, 0x000e0000, 131072, 0);
     device_context_restore();
 
     if (bios_only || !ret)
@@ -487,29 +556,269 @@ machine_at_m5pe_init(const machine_t *model)
 
     machine_at_common_init(model);
 
-    device_add(&ide_pci_device);
-
-    pci_init(PCI_CONFIG_TYPE_2 | PCI_NO_IRQ_STEERING);
+    pci_init(PCI_CONFIG_TYPE_2);
     pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 0, 0, 0, 0);
+    pci_register_slot(0x02, PCI_CARD_SOUTHBRIDGE, 0, 0, 0, 0);
     pci_register_slot(0x0f, PCI_CARD_NORMAL,      1, 2, 3, 4);
     pci_register_slot(0x0c, PCI_CARD_NORMAL,      2, 3, 4, 1);
     pci_register_slot(0x0b, PCI_CARD_NORMAL,      3, 4, 1, 2);
-    pci_register_slot(0x01, PCI_CARD_SOUTHBRIDGE, 0, 0, 0, 0);
 
     eisa_init(6);
 
-    device_add(&i430lx_device);
+    device_add_params(machine_get_kbc_device(machine), (void *) model->kbc_params);
+
+    device_add(&i430nx_device);
     device_add(&pceb_device);
     device_add(&esc_device);
-
-    device_add_params(machine_get_kbc_device(machine), (void *) model->kbc_params);
     device_add_params(&fdc37c6xx_device, (void *) (FDC37C665 | FDC37C6XX_IDE_PRI));
-    device_add(&intel_flash_bxt_device);
+    device_add(machine_get_ide_device(machine));
 
-    esc_set_board_id("MIC", 0x0005, 0);
+    esc_set_board_id("MIC", 0x0054, 0);
+    device_add(&intel_flash_bxt_device);
 
     return ret;
 }
+
+static const device_config_t at_msp54c_config[] = {
+    // clang-format off
+    /* Whether a machine that has never had the configuration utility run
+       on it starts with an empty but well formed EISA store, the way one
+       off a factory line does, or with nothing at all, the way one whose
+       battery has been out does. Either way what the utility writes is
+       kept: this decides the starting point and nothing else. */
+    {
+        .name           = "auto_eisa_config",
+        .description    = "Initialise EISA configuration store",
+        .type           = CONFIG_BINARY,
+        .default_string = NULL,
+        .default_int    = 1,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = { { 0 } },
+        .bios           = { { 0 } }
+    },
+    { .name = "", .description = "", .type = CONFIG_END }
+    // clang-format on
+};
+
+const device_t at_msp54c_device = {
+    .name          = "Mylex MSP-54C",
+    .internal_name = "msp54c_device",
+    .flags         = 0,
+    .local         = 0,
+    .init          = NULL,
+    .close         = NULL,
+    .reset         = NULL,
+    .available     = NULL,
+    .speed_changed = NULL,
+    .force_redraw  = NULL,
+    .config        = at_msp54c_config
+};
+
+int
+machine_at_msp54c_init(const machine_t *model)
+{
+    int ret;
+
+    ret = bios_load_linear("roms/machines/msp54c/A50R7002.ROM",
+                           0x000e0000, 131072, 0);
+
+    if (bios_only || !ret)
+        return ret;
+
+    machine_at_common_init(model);
+
+    pci_init(PCI_CONFIG_TYPE_2 | PCI_NO_IRQ_STEERING);
+    pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 0, 0, 0, 0);
+    pci_register_slot(0x02, PCI_CARD_SOUTHBRIDGE, 0, 0, 0, 0); /* Onboard */
+    pci_register_slot(0x0C, PCI_CARD_NORMAL,      2, 3, 4, 1); /* Slot 04 */
+    pci_register_slot(0x0E, PCI_CARD_NORMAL,      3, 4, 1, 2); /* Slot 03 */
+	pci_register_slot(0x0D, PCI_CARD_NORMAL,      1, 2, 3, 4); /* Slot 02 */
+	pci_register_slot(0x0F, PCI_CARD_NORMAL,      1, 2, 3, 4); /* Slot 01 */
+
+    /* Six EISA slots. */
+    eisa_init(6);
+
+    device_add_params(machine_get_kbc_device(machine), (void *) model->kbc_params);
+
+    device_add(&i430nx_device);
+    device_add(&pceb_device);
+    device_add(&esc_device);
+	device_add(machine_get_ide_device(machine));
+    device_add_params(&fdc37c6xx_device, (void *) (FDC37C665 | FDC37C6XX_IDE_PRI));
+
+    /* The board identifier the BIOS reads out of the ESC. */
+    esc_set_board_id("MLX", 0xFB02, 0);
+
+    /* This board takes two processors and its firmware says so, but the
+       APIC in the ESC has nowhere to deliver a message: there is no local
+       APIC here. An operating system that believes the table and routes
+       its interrupts through the APIC therefore loses them -- the mouse
+       first, because nothing else needs IRQ 12. Blanking the table is what
+       the other dual-capable Socket 7 boards do. */
+    device_add(&ioapic_device);
+
+    device_add(&sst_flash_29ee010_device);
+
+    return ret;
+}
+
+static const device_config_t at_54tdp_config[] = {
+    // clang-format off
+    /* Whether a machine that has never had the configuration utility run
+       on it starts with an empty but well formed EISA store, the way one
+       off a factory line does, or with nothing at all, the way one whose
+       battery has been out does. Either way what the utility writes is
+       kept: this decides the starting point and nothing else. */
+    {
+        .name           = "auto_eisa_config",
+        .description    = "Initialize EISA configuration store",
+        .type           = CONFIG_BINARY,
+        .default_string = NULL,
+        .default_int    = 1,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = { { 0 } },
+        .bios           = { { 0 } }
+    },
+    { .name = "", .description = "", .type = CONFIG_END }
+    // clang-format on
+};
+
+const device_t at_54tdp_device = {
+    .name          = "AIR 54TDP",
+    .internal_name = "54tdp_device",
+    .flags         = 0,
+    .local         = 0,
+    .init          = NULL,
+    .close         = NULL,
+    .reset         = NULL,
+    .available     = NULL,
+    .speed_changed = NULL,
+    .force_redraw  = NULL,
+    .config        = at_54tdp_config
+};
+
+int
+machine_at_54tdp_init(const machine_t *model)
+{
+    int ret;
+
+    /* Two builds of the same BIOS exist: 1.03 for one processor and 1.51
+       for two. This machine is the uniprocessor one, so it gets 1.03;
+       nothing here would know what to do with the second socket. */
+    ret = bios_load_linear("roms/machines/54tdp/54tdp103.rom",
+                           0x000e0000, 131072, 0);
+
+    if (bios_only || !ret)
+        return ret;
+
+    machine_at_common_init(model);
+
+    pci_init(PCI_CONFIG_TYPE_1);
+    pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 0, 0, 0, 0);
+    /* The bridge sits where a south bridge would, because on this board
+       it is one. */
+    pci_register_slot(0x07, PCI_CARD_SOUTHBRIDGE, 0, 0, 0, 0);
+    /* The on-board SCSI, then the four slots. */
+    /* The BIOS only ever routes PIRQC and PIRQD, and it programs them
+       the other way round from what this table used to assume: PIRQC to
+       IRQ 11 and PIRQD to IRQ 10 (the ESC's route registers in a POST
+       trace read 60h..63h = 80 80 0B 0A). The on-board SCSI is on IRQ 10
+       on the real board -- lspci shows 00:08.0 at irq 10 -- and the BIOS
+       tells the operating system so, so its INTA is PIRQD. With it on
+       PIRQC the chip raised IRQ 11 while Windows 2000 had its handler on
+       IRQ 10: every command on the on-board bus completed unnoticed and
+       was reset after the driver's timeout, eight seconds at a time. */
+    /* The rest is what the BIOS itself reports through its PCI IRQ
+       routing table (INT 1Ah, B10Eh, as PCIREG prints it): the on-board
+       SCSI at 08h with INTA alone, and four slots at 09h to 0Ch -- slot 4
+       down to slot 1 -- each one a rotation of the last. There is no
+       device 0Dh on this board: a card put there had no routing at all. */
+    pci_register_slot(0x08, PCI_CARD_SCSI,   4, 0, 0, 0); /* Onboard */
+    pci_register_slot(0x09, PCI_CARD_NORMAL, 2, 3, 4, 1); /* Slot 4 */
+    pci_register_slot(0x0a, PCI_CARD_NORMAL, 3, 4, 1, 2); /* Slot 3 */
+    pci_register_slot(0x0b, PCI_CARD_NORMAL, 4, 1, 2, 3); /* Slot 2 */
+    pci_register_slot(0x0c, PCI_CARD_NORMAL, 1, 2, 3, 4); /* Slot 1 */
+
+    /* Four EISA slots. */
+    eisa_init(4);
+
+    device_add_params(machine_get_kbc_device(machine), (void *) model->kbc_params);
+
+    device_add(&i430hx_device);
+    device_add(&pceb_device);
+    device_add(&esc_device);
+    device_add(&fdc37c669_device);
+
+    /* The board identifier the BIOS reads out of the ESC. */
+    esc_set_board_id("AIR", 0x0901, 0);
+    /* The Adaptec soldered to the board, as the firmware records it. */
+    esc_set_embedded_id("ADP", 0x7880, 0);
+
+    /* The Adaptec is not optional on this board: it is soldered to it,
+       and the system BIOS carries its option ROM. */
+    if ((scsi_card_current[0] == SCSI_CARD_INTERNAL) && machine_get_scsi_device(machine))
+    device_add(machine_get_scsi_device(machine));
+
+    /* This board takes two processors and its firmware says so, but the
+       APIC in the ESC has nowhere to deliver a message: there is no local
+       APIC here. An operating system that believes the table and routes
+       its interrupts through the APIC therefore loses them -- the mouse
+       first, because nothing else needs IRQ 12. Blanking the table is what
+       the other dual-capable Socket 7 boards do. The firmware is AMI, whose
+       last POST code before booting is 00, not Award's FF. */
+    device_add(&ioapic_ami_device);
+
+    /* The firmware lives in a Winbond W29C011A, and some of what setup
+       stores goes back into it rather than into CMOS. Without a flash part
+       here those writes land on read-only memory and are lost. */
+    device_add(&winbond_flash_w29c010_device);
+
+    return ret;
+}
+
+static const device_config_t d823_config[] = {
+    // clang-format off
+    {
+        .name           = "bios",
+        .description    = "BIOS Version",
+        .type           = CONFIG_BIOS,
+        .default_string = "d823_112",
+        .default_int    = 0,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = { { 0 } },
+        .bios           = {
+            {
+                .name          = "PhoenixBIOS 4.0 - Revision 1.12.823",
+                .internal_name = "d823_112",
+                .bios_type     = BIOS_NORMAL,
+                .files_no      = 1,
+                .local         = 0,
+                .size          = 131072,
+                .files         = { "roms/machines/d823/d823_112.bin", "" }
+            },
+            { .files_no = 0 }
+        }
+    },
+    { .name = "", .description = "", .type = CONFIG_END }
+    // clang-format on
+};
+
+const device_t d823_device = {
+    .name          = "Siemens-Nixdorf D823",
+    .internal_name = "d823_device",
+    .flags         = 0,
+    .local         = 0,
+    .init          = NULL,
+    .close         = NULL,
+    .reset         = NULL,
+    .available     = NULL,
+    .speed_changed = NULL,
+    .force_redraw  = NULL,
+    .config        = d823_config
+};
 
 int
 machine_at_p6ndp_init(const machine_t *model)

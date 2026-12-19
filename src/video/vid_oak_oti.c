@@ -37,7 +37,7 @@
 #define BIOS_077_PATH         "roms/video/oti/oti077.vbi"
 #define BIOS_077_ACER100T_PATH "roms/machines/acer100t/oti077_acer100t.BIN"
 #define BIOS_077_PCS44C_PATH  "roms/machines/pcs44c/V032004G.25"
-#define BIOS_077_PB400_PATH   "roms/machines/pb400/PB_400_SYSTEM_VGA_BIOS.BIN"
+#define BIOS_077_PB400_PATH "roms/machines/pb400/PB_400_SYSTEM_VGA_BIOS.BIN"
 
 enum {
     OTI_037C         = 0,
@@ -604,12 +604,12 @@ oti_init(const device_t *info)
             oti->pos = 0x08; /* Tell the BIOS the I/O ports are already enabled to avoid a double I/O handler mess. */
             io_sethandler(0x46e8, 1, oti_pos_in, NULL, NULL, oti_pos_out, NULL, NULL, oti);
             break;
-        case OTI_077_PB400:
+		case OTI_077_PB400:
             romfn          = NULL;
             oti->vram_size = device_get_config_int("memory");
             oti->pos = 0x08; /* Tell the BIOS the I/O ports are already enabled to avoid a double I/O handler mess. */
             io_sethandler(0x46e8, 1, oti_pos_in, NULL, NULL, oti_pos_out, NULL, NULL, oti);
-            break;
+            break;	
 
         default:
             break;

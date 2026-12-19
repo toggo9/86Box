@@ -317,7 +317,14 @@ spd_register(uint8_t ram_type, uint8_t slot_mask, uint16_t max_module_size)
                 sdram_data->ca_hold = sdram_data->data_hold = 0x08;
 
                 if ((machines[machine].init == machine_at_rc440bx_init) ||
-                    (machines[machine].init == machine_at_borapro_init)) {
+                    (machines[machine].init == machine_at_borapro_init) ||
+					(machines[machine].init == machine_at_garry_init) ||
+					(machines[machine].init == machine_at_deskpro440bx_init) ||
+					(machines[machine].init == machine_at_ap200_init) ||
+					(machines[machine].init == machine_at_prosignia310_init) ||
+					(machines[machine].init == machine_at_prosignia720_init) ||
+					(machines[machine].init == machine_at_deskproen_init) ||
+                    (machines[machine].init == machine_at_deskproensff_init)) {
                     /* The P08 (Gateway) BIOS only accepts modules whose highest
                        CAS latency is 3, as on real PC100/PC133 modules. */
                     sdram_data->cas   = 0x06; /* CAS 3/2 supported */
@@ -359,10 +366,24 @@ spd_register(uint8_t ram_type, uint8_t slot_mask, uint16_t max_module_size)
     device_add(&spd_device);
 }
 
+/* Erster belegter SPD-Slot. Maschinen mit Slotmaske ab Slot 4 (z.B. 0x70 = SMBus-Adressen
+   54h-56h) haben spd_modules[0..3] == NULL; die DRB-Funktionen mussten sonst "kein RAM"
+   annehmen und schrieben 0 in alle DRBs. */
+static uint8_t
+spd_first_slot(void)
+{
+    for (uint8_t i = 0; i < SPD_MAX_SLOTS; i++) {
+        if (spd_modules[i])
+            return i;
+    }
+    return 0;
+}
+
 void
 spd_write_drbs(uint8_t *regs, uint8_t reg_min, uint8_t reg_max, uint8_t drb_unit)
 {
     uint8_t  dimm;
+    uint8_t  first_slot = spd_first_slot();
     uint8_t  drb;
     uint8_t  apollo = 0;
     uint8_t  two_step = !!(drb_unit & 0x80);
@@ -391,11 +412,11 @@ spd_write_drbs(uint8_t *regs, uint8_t reg_min, uint8_t reg_max, uint8_t drb_unit
 
         if (spd_present) {
             /* SPD enabled: use SPD info for this slot, if present. */
-            if (spd_modules[dimm]) {
-                if (spd_modules[dimm]->row1 < drb_unit) /* hack within a hack: turn a double-sided DIMM that is too small into a single-sided one */
+            if (spd_modules[dimm + first_slot]) {
+                if (spd_modules[dimm + first_slot]->row1 < drb_unit) /* hack within a hack: turn a double-sided DIMM that is too small into a single-sided one */
                     size = (row & 1) ? 0 : drb_unit;
                 else
-                    size = (row & 1) ? spd_modules[dimm]->row2 : spd_modules[dimm]->row1;
+                    size = (row & 1) ? spd_modules[dimm + first_slot]->row2 : spd_modules[dimm + first_slot]->row1;
             }
         } else {
             /* No SPD: use the values calculated above. */
@@ -424,7 +445,7 @@ spd_write_drbs(uint8_t *regs, uint8_t reg_min, uint8_t reg_max, uint8_t drb_unit
             if (apollo && ((regs[drb] + (size / drb_unit)) > 0xff))
                 regs[drb] = 0xff;
             else
-                regs[drb] += size / drb_unit; /* this will intentionally overflow on 440GX with 2 GB */
+            regs[drb] += size / drb_unit; /* this will intentionally overflow on 440GX with 2 GB */
         }
         spd_log("SPD: DRB[%d] = %d MB (%02Xh raw)\n", row, size, regs[drb]);
     }
@@ -435,6 +456,7 @@ void
 spd_write_drbs_with_ext(uint8_t *regs, uint8_t reg_min, uint8_t reg_max, uint8_t drb_unit)
 {
     uint8_t  dimm;
+    uint8_t  first_slot = spd_first_slot();
     uint8_t  drb;
     uint16_t size;
     uint16_t row_val = 0;
@@ -455,11 +477,11 @@ spd_write_drbs_with_ext(uint8_t *regs, uint8_t reg_min, uint8_t reg_max, uint8_t
 
         if (spd_present) {
             /* SPD enabled: use SPD info for this slot, if present. */
-            if (spd_modules[dimm]) {
-                if (spd_modules[dimm]->row1 < drb_unit) /* hack within a hack: turn a double-sided DIMM that is too small into a single-sided one */
+            if (spd_modules[dimm + first_slot]) {
+                if (spd_modules[dimm + first_slot]->row1 < drb_unit) /* hack within a hack: turn a double-sided DIMM that is too small into a single-sided one */
                     size = (row & 1) ? 0 : drb_unit;
                 else
-                    size = (row & 1) ? spd_modules[dimm]->row2 : spd_modules[dimm]->row1;
+                    size = (row & 1) ? spd_modules[dimm + first_slot]->row2 : spd_modules[dimm + first_slot]->row1;
             }
         } else {
             /* No SPD: use the values calculated above. */

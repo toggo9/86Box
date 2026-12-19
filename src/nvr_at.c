@@ -302,9 +302,13 @@ typedef struct local_t {
     uint8_t wp_32;
     uint8_t irq_state;
     uint8_t smi_status;
+    uint8_t secondary;
 
     uint8_t  wp[2];
     uint8_t  bank[8];
+    uint8_t  ext_addr;
+	uint8_t  ext_bank2[16];
+	uint8_t  ext_bank1[16];
     uint8_t *lock;
 
     /* National PC873xx RTC: registers 40h-7Fh of banks 1 and 2, unless the
@@ -314,6 +318,7 @@ typedef struct local_t {
     void     (*bank_write)(int bank, uint8_t reg, uint8_t val, void *priv);
     int      (*bank_alarm)(void *priv);
     void      *bank_priv;
+    uint8_t    pc873xx; /* Super I/O mit Bank-RTC angemeldet (nvr_at_set_pc873xx_banks) */
 
     int16_t count;
     int16_t state;
@@ -472,7 +477,9 @@ timer_update(void *priv)
     struct tm tm;
 
     if (local->ecount == (244ULL * TIMER_USEC)) {
-        rtc_tick();
+        /* The internal clock is shared, so only one instance may advance it. */
+        if (!local->secondary)
+            rtc_tick();
 
         /* Get the current time from the internal clock. */
         nvr_time_get(&tm);
@@ -525,7 +532,7 @@ timer_update(void *priv)
 static int
 nvr_rtc_bank(const nvr_t *nvr, const local_t *local)
 {
-    if (!(local->flags & FLAG_PC873XX_BANKS))
+    if (!local->pc873xx)
         return 0;
 
     if ((nvr->regs[RTC_REGA] & (REGA_DV2 | REGA_DV1)) == REGA_DV2)
@@ -540,7 +547,7 @@ nvr_osc_running(const nvr_t *nvr)
     const local_t *local = (local_t *) nvr->data;
     uint8_t        dv    = nvr->regs[RTC_REGA] & REGA_DV;
 
-    if (local->flags & FLAG_PC873XX_BANKS)
+    if (local->pc873xx)
         return ((dv & (REGA_DV2 | REGA_DV1)) == REGA_DV1) || ((dv & (REGA_DV2 | REGA_DV1)) == REGA_DV2);
 
     return dv == 0x20;
@@ -665,6 +672,30 @@ nvr_reg_write(uint16_t reg, uint8_t val, void *priv)
     struct tm tm;
     uint8_t   old;
 
+	/* Bank 1 (DV2:DV0 = 011): Regs. 40h-4Fh (u.a. Century 48h) sind eigene Register. */
+    if ((local->flags & FLAG_DS1685_EXT) && (((nvr->regs[RTC_REGA] >> 4) & 7) == 3) && (reg >= 0x40) && (reg <= 0x4f)) {
+        local->ext_bank1[reg & 0x0f] = val;
+        return;
+    }
+	
+	 /* Bank 2 (Reg. A, DV2:DV0 = 100): Regs. 40h-4Fh sind eigene Register, nicht das normale CMOS. */
+    if ((local->flags & FLAG_DS1685_EXT) && (((nvr->regs[RTC_REGA] >> 4) & 7) == 4) && (reg >= 0x40) && (reg <= 0x4f)) {
+        local->ext_bank2[reg & 0x0f] = val;
+        return;
+    }
+
+	
+   /* DS1685-like Bank 1 (Reg. A, DV0): 50h = Ext.-RAM-Adresse, 53h = Ext.-RAM-Datenport. */
+    if ((local->flags & FLAG_DS1685_EXT) && (nvr->regs[RTC_REGA] & 0x10) && ((reg == 0x50) || (reg == 0x53))) {
+        if (reg == 0x50)
+            local->ext_addr = val;
+        else if (nvr->size > 0x100) {
+            nvr->regs[0x100 + local->ext_addr] = val;
+            nvr_dosave                         = 1;
+        }
+        return;
+    }
+
     old = nvr->regs[reg];
     switch (reg) {
         case RTC_SECONDS: /* bit 7 of seconds is read-only */
@@ -747,14 +778,23 @@ nvr_write(uint16_t addr, uint8_t val, void *priv)
         if (local->bank[addr_id] == 0xff)
             return;
 #endif
-        uint8_t *bank_reg = nvr_rtc_bank_reg(nvr, local, local->addr[addr_id]);
+        const uint16_t reg      = local->addr[addr_id];
+        uint8_t       *bank_reg = nvr_rtc_bank_reg(nvr, local, reg);
 
         if ((bank_reg != NULL) && (local->bank_write != NULL))
-            local->bank_write(nvr_rtc_bank(nvr, local), local->addr[addr_id], val, local->bank_priv);
+            local->bank_write(nvr_rtc_bank(nvr, local), reg, val, local->bank_priv);
         else if (bank_reg != NULL)
             *bank_reg = val;
         else
-            nvr_reg_write(local->addr[addr_id], val, priv);
+            nvr_reg_write(reg, val, priv);
+
+        if (nvr->write_hook != NULL) {
+            nvr->write_hook(nvr,
+                            reg,
+                            val,
+                            nvr->regs[reg],
+                            nvr->write_hook_priv);
+        }
     } else {
         local->addr[addr_id] = (val & (nvr->size - 1));
         /* Some chipsets use a 256 byte NVRAM but ports 70h and 71h always access only 128 bytes. */
@@ -785,6 +825,28 @@ nvr_get_index(void *priv, uint8_t addr_id)
     return ret;
 }
 
+/* Install or remove the optional system-board CMOS hooks. */
+void
+nvr_at_set_read_hook(nvr_t *nvr, nvr_read_hook_t hook, void *priv)
+{
+    if (nvr == NULL)
+        return;
+
+    nvr->read_hook      = hook;
+    nvr->read_hook_priv = (hook != NULL) ? priv : NULL;
+}
+
+void
+nvr_at_set_write_hook(nvr_t *nvr, nvr_write_hook_t hook, void *priv)
+{
+    if (nvr == NULL)
+        return;
+
+    nvr->write_hook      = hook;
+    nvr->write_hook_priv = (hook != NULL) ? priv : NULL;
+}
+
+
 /* Read from one of the NVR registers. */
 static uint8_t
 nvr_read(uint16_t addr, void *priv)
@@ -806,8 +868,18 @@ nvr_read(uint16_t addr, void *priv)
         else
             ret = *nvr_rtc_bank_reg(nvr, (local_t *) local, local->addr[addr_id]);
     }
-    else if ((addr & 1) && nvr_wp_locked(local, local->addr[addr_id]))
+    else if ((addr & 1) && local->pc873xx && nvr_wp_locked(local, local->addr[addr_id]))
         ret = 0xff;
+	else if ((addr & 1) && (local->flags & FLAG_DS1685_EXT) && (((nvr->regs[RTC_REGA] >> 4) & 7) == 3)
+             && (local->addr[addr_id] >= 0x40) && (local->addr[addr_id] <= 0x4f))
+        ret = local->ext_bank1[local->addr[addr_id] & 0x0f];
+	else if ((addr & 1) && (local->flags & FLAG_DS1685_EXT) && (((nvr->regs[RTC_REGA] >> 4) & 7) == 4)
+             && (local->addr[addr_id] >= 0x40) && (local->addr[addr_id] <= 0x4f))
+        ret = local->ext_bank2[local->addr[addr_id] & 0x0f];
+    else if ((addr & 1) && (local->flags & FLAG_DS1685_EXT) && (nvr->regs[RTC_REGA] & 0x10)
+             && ((local->addr[addr_id] == 0x50) || (local->addr[addr_id] == 0x53)))
+        ret = (local->addr[addr_id] == 0x50) ? local->ext_addr
+              : ((nvr->size > 0x100) ? nvr->regs[0x100 + local->ext_addr] : 0x00);
     else if (addr & 1)
         switch (local->addr[addr_id]) {
             case RTC_REGA:
@@ -1002,6 +1074,13 @@ nvr_read(uint16_t addr, void *priv)
         if (alt_access)
             ret = (ret & 0x7f) | (nmi_mask ? 0x00 : 0x80);
     }
+	
+	if ((addr & 1) && (nvr->read_hook != NULL)) {
+        ret = nvr->read_hook(nvr,
+                             local->addr[addr_id],
+                             ret,
+                             nvr->read_hook_priv);
+    }
 
     return ret;
 }
@@ -1030,19 +1109,11 @@ nvr_reset(nvr_t *nvr)
     memset(nvr->regs, local->def, RTC_REGS);
 #endif
     memset(nvr->regs, local->def, nvr->size);
-    nvr->regs[RTC_SECONDS] = 0;
-    nvr->regs[RTC_MINUTES] = 0;
-    nvr->regs[RTC_HOURS]   = 0;
-    nvr->regs[RTC_DOW]     = 3; /* Tuesday */
-    nvr->regs[RTC_DOM]     = 1;
-    nvr->regs[RTC_MONTH]   = 1;
-    nvr->regs[RTC_YEAR]    = RTC_BCD(80);
+    nvr->regs[RTC_DOM]   = 1;
+    nvr->regs[RTC_MONTH] = 1;
+    nvr->regs[RTC_YEAR]  = RTC_BCD(80);
     if (local->cent != 0xFF)
         nvr->regs[local->cent] = RTC_BCD(19);
-    /* The time above is BCD, so say so: nvr_start() reads and writes the
-       time, century included, in the mode register B selects, and a fill of
-       FFh would select binary. */
-    nvr->regs[RTC_REGB] = REGB_2412;
 
     /* A power loss pulls the PS pin low, which clears VRT on real hardware; the first
        read of Register D latches it back to 1, so a machine with no saved NVR reports
@@ -1077,15 +1148,9 @@ nvr_start(nvr_t *nvr)
            century byte alone unless the NVR is new or uninitialized: it is
            ordinary RAM maintained by the firmware, and some firmware checksums
            it. A new NVR's century comes from nvr_reset(), not the firmware. */
-        const int     seed_cent = (local->cent == 0xff) || nvr->is_new || (default_found == nvr->size)
-                                  || (time_offset_years != 0) || (time_fixed_year != 0); /* force century update */
+        const int     seed_cent = (local->cent == 0xff) || nvr->is_new || (default_found == nvr->size);
         const uint8_t old_cent  = seed_cent ? 0x00 : nvr->regs[local->cent];
 
-        if (time_keep_date) {
-            /* Keep the chip's own date. */
-            time_get(nvr, &tm);
-            nvr_time_set_date(&tm);
-        }
         nvr_time_get(&tm);
         time_set(nvr, &tm);
         if (!seed_cent)
@@ -1126,8 +1191,8 @@ nvr_at_handler_ex(int set, uint16_t base, int flags, nvr_t *nvr)
         io_handler(set, base + 1, 1,
                    nvr_read, NULL, NULL, nvr_write, NULL, NULL, nvr);
     } else
-        io_handler(set, base, 2,
-                   nvr_read, NULL, NULL, nvr_write, NULL, NULL, nvr);
+    io_handler(set, base, 2,
+               nvr_read, NULL, NULL, nvr_write, NULL, NULL, nvr);
 }
 
 void
@@ -1229,6 +1294,7 @@ nvr_at_set_pc873xx_banks(nvr_t *nvr,
     local->bank_write = write;
     local->bank_alarm = alarm;
     local->bank_priv  = priv;
+    local->pc873xx    = 1;
 }
 
 void
@@ -1326,17 +1392,20 @@ nvr_at_init(const device_t *info)
     if (nvr->is_new && (local->flags & FLAG_MARTIN_HACK))
         nvr->regs[0x11] = nvr->regs[0x2f] = 0x02;
 
+    local->secondary = (nvr_at_inited != 0);
+
+    /* Start the timers - every instance needs its own, otherwise a second
+       NVR (e.g. in a Super I/O) keeps the UIP bit stuck forever. */
+    timer_add(&local->update_timer, timer_update, nvr, 0);
+
+    timer_add(&local->rtc_timer, timer_intr, nvr, 0);
+    /* On power on, if the oscillator is disabled, it's reenabled. */
+    if ((nvr->regs[RTC_REGA] & 0x70) == 0x00)
+        nvr->regs[RTC_REGA] = (nvr->regs[RTC_REGA] & 0x8f) | 0x20;
+    nvr_at_reset(nvr);
+    timer_load_count(nvr);
+
     if (nvr_at_inited == 0) {
-        /* Start the timers. */
-        timer_add(&local->update_timer, timer_update, nvr, 0);
-
-        timer_add(&local->rtc_timer, timer_intr, nvr, 0);
-        /* On power on, if the oscillator is disabled, it's reenabled. */
-        if ((nvr->regs[RTC_REGA] & 0x70) == 0x00)
-            nvr->regs[RTC_REGA] = (nvr->regs[RTC_REGA] & 0x8f) | 0x20;
-        nvr_at_reset(nvr);
-        timer_load_count(nvr);
-
         /* Set up the I/O handler for this device. */
         io_sethandler(local->default_addr, 2,
                       nvr_read, NULL, NULL, nvr_write, NULL, NULL, nvr);

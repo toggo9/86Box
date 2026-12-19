@@ -150,6 +150,8 @@ static const NETWORK_CARD net_cards[] = {
     { &dec_tulip_21140_device     },
     { &dec_tulip_device           },
     { &dp83815_device             },
+	{ &compaq_netelligent_10_device  },
+    { &compaq_netelligent_100_device },
     { &i82557_device              },
     { &i82558_device              },
     { &nec_pk_ug_x006_device      },

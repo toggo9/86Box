@@ -85,7 +85,6 @@
 #include <86box/mouse.h>
 #include <86box/gameport.h>
 #include <86box/fdd.h>
-#include <86box/media.h>
 #include <86box/fdd_audio.h>
 #include <86box/fdc_ext.h>
 #include <86box/hdd.h>
@@ -208,7 +207,7 @@ int      sound_input_enabled                    = 0;              /* (C) enable 
 int      sound_sample_rate                      = FREQ_48000;     /* (C) sound output sample rate */
 int      sb_input_rate                          = FREQ_44100;     /* (C) SB16/AWE32 hardware sample rate */
 int      voodoo_enabled                         = 0;              /* (C) video option */
-int      powervr_enabled                        = 0;              /* (C) video option */
+int      powervr_enabled                        = 0;
 int      ibm8514_standalone_enabled             = 0;              /* (C) video option */
 int      xga_standalone_enabled                 = 0;              /* (C) video option */
 int      da2_standalone_enabled                 = 0;              /* (C) video option */
@@ -672,7 +671,7 @@ warning(const char *fmt, ...)
        and while it's up the machine and the socket are stuck (headless, for
        good). The message is in the log; carry on. */
     if (!AUTOMATION_ACTIVE)
-        ui_msgbox(MBX_WARNING, temp);
+    ui_msgbox(MBX_WARNING, temp);
 
     fflush(stdlog);
     free(temp);
@@ -713,7 +712,7 @@ warning_ex(const char *fmt, va_list ap)
        and while it's up the machine and the socket are stuck (headless, for
        good). The message is in the log; carry on. */
     if (!AUTOMATION_ACTIVE)
-        ui_msgbox(MBX_WARNING, temp);
+    ui_msgbox(MBX_WARNING, temp);
 
     fflush(stdlog);
     free(temp);
@@ -846,8 +845,7 @@ pc_show_usage(void)
             "-H or --hwnd id,hwnd\t\t- sends back the main dialog's hwnd\n"
 #endif
 #endif
-            "-I or --image d:path\t\t- load 'path' as floppy image on drive d;\n"
-            "\t\t\t\t  an .m3u playlist loads its first image\n"
+            "-I or --image d:path\t\t- load 'path' as floppy image on drive d\n"
 #ifdef USE_INSTRUMENT
             "-J or --instrument name\t- set 'name' to be the profiling instrument\n"
 #endif
@@ -921,6 +919,7 @@ pc_init(int argc, char *argv[])
     int              win_rem_set_w = 0;
     int              win_rem_set_h = 0;
     char             drive = 0;
+    char            *temp2 = NULL;
     char            *what;
     const struct tm *info;
     time_t           now;
@@ -1085,13 +1084,12 @@ usage:
             if ((c + 1) == argc)
                 goto usage;
 
-            /* The path is everything after the colon, spaces included. */
-            const char *image = argv[++c];
-            if ((image[0] == '\0') || (image[1] != ':') || (image[2] == '\0')) {
+            temp2 = (char *) calloc(2048, 1);
+            if (sscanf(argv[++c], "%c:%2047s", &drive, temp2) != 2) {
                 fprintf(stderr, "Invalid input format for --image option.\n");
+                free(temp2);
                 goto usage;
             }
-            drive = image[0];
             const char old_drive = drive;
             drive = (char) (drive & 0x1f);
             if (old_drive > 0x40)
@@ -1100,9 +1098,11 @@ usage:
                 drive = 0;
             if (drive >= FDD_NUM)
                 drive = FDD_NUM - 1;
-            free(fn[(int) drive]);
-            fn[(int) drive] = strdup(&image[2]);
+            fn[(int) drive] = (char *) calloc(2048, 1);
+            strcpy(fn[(int) drive], temp2);
             pclog("Drive %c: %s\n", drive + 0x41, fn[(int) drive]);
+            free(temp2);
+            temp2 = NULL;
         } else if (!strcasecmp(argv[c], "--vmname") || !strcasecmp(argv[c], "-V")) {
             if ((c + 1) == argc)
                 goto usage;
@@ -1571,10 +1571,8 @@ usage:
         for (uint8_t i = 0; i < FDD_NUM; i++) {
             fdd_drive_t *drv = &drives[i];
             if (fn[i] != NULL) {
-                /* An image or a playlist. If it can't be used, the drive keeps the configured image. */
-                if ((strlen(fn[i]) > 511) ||
-                    !media_prepare(MEDIA_FLOPPY, i, fn[i], drv->image_path, sizeof(drv->image_path)))
-                    pclog("Drive %c: can't use %s\n", i + 0x41, fn[i]);
+                if (strlen(fn[i]) <= 511)
+                    strncpy(drv->image_path, fn[i], 511);
                 free(fn[i]);
                 fn[i] = NULL;
             }
@@ -1604,7 +1602,8 @@ pc_speed_changed(void)
 {
     if (cpu_s != NULL) {
         if (cpu_s->cpu_type >= CPU_286)
-            pit_set_clock(cpu_s->rspeed);
+            /* A chipset may alter execution rate without changing CPU identity. */
+            pit_set_clock(cpu_get_effective_speed());
         else
             pit_set_clock((uint32_t) 14318184.0);
     }
@@ -2317,7 +2316,8 @@ pc_run(void)
     if (acpi_sleeping && !debugger_stopped())
         acpi_sleep_run(pc_block_cycles(&pc_block, cpu_s->rspeed, force_10ms ? 100 : 1000));
     else
-        debugger_cpu_exec(pc_block_cycles(&pc_block, cpu_s->rspeed, force_10ms ? 100 : 1000));
+        /* Execute the time slice at the machine/chipset effective CPU rate. */
+        debugger_cpu_exec((int32_t) cpu_get_effective_speed() / (force_10ms ? 100 : 1000));
     runctl_thread_quantum_done(force_10ms ? 10000 : 1000);
     /* Start or stop the emulated keyboard's repeat for keys the UI thread
        pressed or released during the block. */

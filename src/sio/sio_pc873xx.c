@@ -370,7 +370,7 @@ pc873xx_init(const device_t *info)
     if (info->local & PCX73XX_DENSEL_LOW)
         dev->fdc = device_add_params(&fdc_at_nsc_device, (void *) (FDC_FLAG_PNP | FDC_FLAG_DENSEL_INVERT));
     else
-        dev->fdc = device_add_params(&fdc_at_nsc_device, (void *) FDC_FLAG_PNP);
+    dev->fdc = device_add_params(&fdc_at_nsc_device, (void *) FDC_FLAG_PNP);
 
     dev->uart[0] = device_add_inst(&ns16550_device, 1);
     dev->uart[1] = device_add_inst(&ns16550_device, 2);

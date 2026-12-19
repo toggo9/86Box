@@ -28,9 +28,13 @@ add_library(sio OBJECT
     sio_f82c710.c
     sio_fdc37c6xx.c
     sio_fdc37c67x.c
+    sio_fdc37c67x_nokbc.c
+	sio_fdc37c67x_fix.c
     sio_fdc37c669.c
     sio_fdc37c93x.c
+    sio_fdc37c93x_fix.c
     sio_fdc37mx0x.c
+    sio_fdc37mx0x_nokbc.c
     sio_it86x1f.c
     sio_p82c604.c
     sio_pc87310.c
@@ -38,11 +42,13 @@ add_library(sio OBJECT
     sio_pc87306.c
     sio_pc87307.c
     sio_pc87309.c
+    sio_pc87317.c
     sio_w837x7.c
     sio_w83877.c
     sio_w83977.c
     sio_um866x.c
     sio_um8669f.c
+    sio_vl82c107.c
     sio_vl82c113.c
     sio_vt82c686.c
 )

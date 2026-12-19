@@ -58,7 +58,10 @@ typedef struct piix_io_trap_t {
     uint32_t      *sts_reg, *en_reg, sts_mask, en_mask;
 } piix_io_trap_t;
 
+int piix_smi_hold_quirk = 0;
+
 typedef struct _piix_ {
+	uint8_t        aa_seen;
     uint8_t        rev;
     uint8_t        type;
     uint8_t        func_shift;
@@ -519,6 +522,40 @@ piix_extsmi_raise(void)
         smi_raise();
 }
 
+/*
+   PIIX4 Device 11 (Benutzerschnittstelle): Ein IRQ1 (Tastatur) oder IRQ12 (Maus) ist
+   ein Device-11-Ereignis, wenn er in DEVRESD (IRQ1_EN_DEV11 / IRQ12_EN_DEV11)
+   freigegeben ist. Ist zusaetzlich der Device-11-Trap in DEVCTL (TRP_EN_DEV11)
+   aktiv, loest das einen Trap-SMI aus und setzt TRP_STS_DEV11 in DEVSTS.
+   Das BIOS nutzt das, um den APM-Standby zu verlassen.
+ */
+static void
+piix4_irq(uint16_t num, int set, void *priv)
+{
+    static uint16_t irq_state = 0x0000;
+    piix_t         *dev       = (piix_t *) priv;
+    const uint8_t  *fregs     = dev->regs[3];
+    const uint16_t  rising    = num & ~irq_state;
+    uint8_t         event     = 0;
+
+    if (!set) {
+        irq_state &= ~num;
+        return;
+    }
+
+    irq_state |= num;
+
+    if ((rising & 0x0002) && (fregs[0x52] & 0x08))
+        event = 1;
+    if ((rising & 0x1000) && (fregs[0x52] & 0x10))
+        event = 1;
+
+    if (event && (dev->acpi != NULL) && (dev->acpi->regs.devctl & 0x00800000)) {
+        dev->acpi->regs.devsts |= 0x08000000;
+        acpi_raise_smi(dev->acpi, 1);
+    }
+}
+
 /* The UHCI interrupt shows in LEGSUP bit 12 (USBIRQS) and reaches PIRQD
    only while LEGSUP bit 13 (USBPIRQDEN) is set (PIIX3 2.4.14, p. 59 / PDF 59;
    PIIX4 6.1.12, p. 107 / PDF 107). The line is the chip's own PIRQD input,
@@ -565,9 +602,9 @@ piix_usb_update_irq(piix_t *dev)
            end the SMI by toggling SMICNTL CSMIGATE. A sticky RLUSB would
            re-raise SMI# on every reopen of the gate (see the 0xa0 write). */
         if (smi) {
-            dev->regs[0][0xab] |= 0x01;
-            if (dev->regs[0][0xa0] & 0x01)
-                smi_raise();
+                dev->regs[0][0xab] |= 0x01;
+                if (dev->regs[0][0xa0] & 0x01)
+                    smi_raise();
         } else if (!sources)
             dev->regs[0][0xab] &= ~0x01;
     } else if (dev->acpi != NULL) {
@@ -946,8 +983,11 @@ piix_write(int func, int addr, UNUSED(int len), uint8_t val, void *priv)
                 }
                 break;
             case 0xaa:
-                if (dev->type < 4)
+                if (dev->type < 4) {
+                    if (piix_smi_hold_quirk && !dev->aa_seen)
+                        break;
                     fregs[addr] &= val;
+                }
                 break;
             case 0xab:
                 if (dev->type == 3)
@@ -956,8 +996,8 @@ piix_write(int func, int addr, UNUSED(int len), uint8_t val, void *priv)
                     fregs[addr] = val;
                 break;
             case 0xb0:
-                if (val & 0x10)
-                    warning("Write %02X to B0\n", val);
+                if ((val & 0x10) && (machines[machine].init != machine_at_pc300gl_ex_init))
+                warning("Write %02X to B0\n", val);
                 if (dev->type == 4)
                     fregs[addr] = (fregs[addr] & 0x8c) | (val & 0x73);
                 else if (dev->type == 5)
@@ -967,8 +1007,8 @@ piix_write(int func, int addr, UNUSED(int len), uint8_t val, void *priv)
                     alt_access = !!(val & 0x20);
                 break;
             case 0xb1:
-                if (val & 0x18)
-                    warning("Write %02X to B1\n", val);
+                if ((val & 0x18) && (machines[machine].init != machine_at_pc300gl_ex_init))
+                warning("Write %02X to B1\n", val);
                 if (dev->type > 3)
                     fregs[addr] = val & 0xdf;
                 break;
@@ -1416,6 +1456,8 @@ piix_read(int func, int addr, UNUSED(int len), void *priv)
     /* Return on unsupported function. */
     if (((func <= dev->max_func) || ((func == 1) && (dev->max_func == 0))) &&
                                     !(dev->no_usb && (func == 2))) {
+        if ((func == 0) && (addr == 0xaa))
+            dev->aa_seen = 1;
         fregs = (uint8_t *) dev->regs[func];
         ret   = fregs[addr];
 
@@ -1638,6 +1680,7 @@ piix_apm_out(UNUSED(uint16_t port), UNUSED(uint8_t val), void *priv)
     piix_t *dev = (piix_t *) priv;
 
     if (dev->apm->do_smi) {
+		dev->aa_seen = 0;
         if (dev->type < 4)
             dev->regs[0][0xaa] |= 0x80;
     }
@@ -1646,7 +1689,7 @@ piix_apm_out(UNUSED(uint16_t port), UNUSED(uint8_t val), void *priv)
 static void
 piix_fast_off_count(void *priv)
 {
-    piix_t  *dev   = (piix_t *) priv;
+    piix_t *dev = (piix_t *) priv;
     uint8_t *fregs = dev->regs[0];
 
     /*
@@ -1661,7 +1704,7 @@ piix_fast_off_count(void *priv)
     if (fregs[0xa2] & 0x20) {
         fregs[0xaa] |= 0x20;
         if (fregs[0xa0] & 0x01)
-            smi_raise();
+    smi_raise();
     }
 }
 
@@ -1825,10 +1868,13 @@ static void *
 piix_init(const device_t *info)
 {
     piix_t *dev = (piix_t *) calloc(1, sizeof(piix_t));
-
+	
+	piix_smi_hold_quirk = 0;
     piix_ext = dev;
     
     dev->type = info->local & 0x0f;
+    if (dev->type == 4)
+        pic_set_irq_callback(piix4_irq, dev);
     if (dev->type < 4)
         pic_set_irq_callback(piix_irq, dev);
     /* If (dev->type == 4) and (dev->rev & 0x08), then this is PIIX4E. */
@@ -1879,6 +1925,8 @@ piix_init(const device_t *info)
             dev->nvr   = device_add_params(&nvr_at_device, (void *) (uintptr_t) NVR_PIIX4_AMI_1995J);
         else if (info->local & PIIX4_NVR_AMI_1995)
             dev->nvr   = device_add_params(&nvr_at_device, (void *) (uintptr_t) NVR_PIIX4_AMI_1995);
+        else if (machines[machine].init == machine_at_pc300gl_ex_init)
+            dev->nvr   = device_add_params(&nvr_at_device, (void *) (uintptr_t) (NVR_PIIX4 | FLAG_DS1685_EXT));
         else
             dev->nvr   = device_add_params(&nvr_at_device, (void *) (uintptr_t) NVR_PIIX4);
         dev->smbus = device_add(&piix4_smbus_device);
@@ -1894,6 +1942,12 @@ piix_init(const device_t *info)
          */
         if (machines[machine].init == machine_at_richmond_init)
             acpi_set_gpireg2_default(dev->acpi, 0xee);
+		else if (machines[machine].init == machine_at_d1156_init)
+            acpi_set_gpireg2_default(dev->acpi, 0xd1);
+		else if (machines[machine].init == machine_at_d1115_init)
+            acpi_set_gpireg2_default(dev->acpi, 0xd4);
+        else if (machines[machine].init == machine_at_pc300gl_ex_init)
+            acpi_set_gpireg2_default(dev->acpi, 0xdf); /* GPI17 = 1: CMOS-Clear-Jumper auf "Normal" */
         /* Dell OptiPlex E1: Bit 4 must be cleared to disable FVS
            mode when the onboard ATi Rage IIc graphics is used. */
         else if (machines[machine].init == machine_at_optiplexe1_init)

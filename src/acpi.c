@@ -47,6 +47,9 @@
 #include <86box/sis_55xx.h>
 #include <86box/runctl.h>
 
+extern void *acpi_gpio_i2c;
+extern int   acpi_gpio_i2c_swap;
+
 int        acpi_rtc_status     = 0;
 atomic_int acpi_pwrbut_pressed = 0;
 int        acpi_enabled        = 0;
@@ -951,18 +954,26 @@ acpi_reg_read_via(int size, uint16_t addr, void *priv)
         case 0x42:
             /* GPIO port Output Value */
             if (size == 1)
-                ret = dev->regs.gpio_val & 0x13;
+                ret = dev->regs.gpio_val & (acpi_gpio_i2c ? 0x17 : 0x13);
             break;
         case 0x44:
             /* GPIO port Input Value */
             if (size == 1) {
                 ret = dev->regs.extsmi_val & 0xff;
 
-                if (dev->i2c) {
+                if (acpi_gpio_i2c && acpi_gpio_i2c_swap) {
                     ret &= 0xf9;
-                    if (!(dev->regs.gpio_dir & 0x02) && i2c_gpio_get_scl(dev->i2c))
+                    if (!(dev->regs.gpio_dir & 0x02) && i2c_gpio_get_sda(acpi_gpio_i2c))
                         ret |= 0x02;
-                    if (!(dev->regs.gpio_dir & 0x04) && i2c_gpio_get_sda(dev->i2c))
+                    if (!(dev->regs.gpio_dir & 0x04) && i2c_gpio_get_scl(acpi_gpio_i2c))
+                        ret |= 0x04;
+                } else if (dev->i2c) {
+                    void *bus = acpi_gpio_i2c ? acpi_gpio_i2c : dev->i2c;
+
+                    ret &= 0xf9;
+                    if (!(dev->regs.gpio_dir & 0x02) && i2c_gpio_get_scl(bus))
+                        ret |= 0x02;
+                    if (!(dev->regs.gpio_dir & 0x04) && i2c_gpio_get_sda(bus))
                         ret |= 0x04;
                 }
             }
@@ -1327,11 +1338,11 @@ acpi_reg_read_sis_5595(int size, uint16_t addr, void *priv)
 static void
 acpi_reg_write_common_regs(UNUSED(int size), uint16_t addr, uint8_t val, void *priv)
 {
-    acpi_t   *dev     = (acpi_t *) priv;
+    acpi_t *dev = (acpi_t *) priv;
     const int smi_old = acpi_smi_level(dev);
-    int       shift16;
-    int       sus_typ;
-    uint8_t   old;
+    int     shift16;
+    int     sus_typ;
+    uint8_t old;
 
     addr &= 0x3f;
 #ifdef ENABLE_ACPI_LOG
@@ -1363,6 +1374,12 @@ acpi_reg_write_common_regs(UNUSED(int size), uint16_t addr, uint8_t val, void *p
             if ((addr == 0x05) && (val & 0x20)) {
                 sus_typ = dev->suspend_types[(val >> 2) & 7];
                 acpi_log("ACPI suspend type %d flags %02X\n", (val >> 2) & 7, sus_typ);
+				
+				if (sus_typ & SUS_RESTART) {
+                    /* Das Board macht aus "Soft Off" einen Neustart (Warmstart). */
+                    pc_reset_hard();
+                    return;
+                }
 
                 if (sus_typ & SUS_POWER_OFF) {
                     /* Soft power off. */
@@ -1507,9 +1524,9 @@ acpi_intel_trap_pending(const acpi_t *dev)
 static void
 acpi_reg_write_intel(int size, uint16_t addr, uint8_t val, void *priv)
 {
-    acpi_t  *dev = (acpi_t *) priv;
-    int      shift16;
-    int      shift32;
+    acpi_t *dev = (acpi_t *) priv;
+    int     shift16;
+    int     shift32;
     int      smi_old;
 
     addr &= 0x3f;
@@ -1591,7 +1608,7 @@ acpi_reg_write_intel(int size, uint16_t addr, uint8_t val, void *priv)
             /* A 1 written to BIOS_RLS sets GBL_STS, an SCI if GBL_EN is set. */
             if ((addr == 0x28) && (val & 0x02)) {
                 dev->regs.pmsts |= GBL_STS;
-                acpi_update_irq(dev);
+                    acpi_update_irq(dev);
             }
             break;
         case 0x2c:
@@ -1611,6 +1628,10 @@ acpi_reg_write_intel(int size, uint16_t addr, uint8_t val, void *priv)
             dev->regs.gporeg[addr & 3] = val;
             if ((addr == 0x34) && (machines[machine].init == machine_at_cubx_init))
                 hdc_onboard_enabled = (val & 0x01);
+			if ((addr == 0x37) && ((machines[machine].init == machine_at_d1085_init) || (machines[machine].init == machine_at_d1064_init) || (machines[machine].init == machine_at_d1156_init) || (machines[machine].init == machine_at_d1115_init)))
+                sst_flash_set_swap((val & 0x08) ? 0x00000 : 0x20000, (val & 0x08) ? 0x00000 : 0x20000);
+			if ((addr == 0x37) && (machines[machine].init == machine_at_aptiva2163_init))
+                sst_set_xor(!(val & 0x20));
             else if ((addr == 0x37) && ((machines[machine].init == machine_at_acerv65ma_init) ||
                                         (machines[machine].init == machine_at_acerv66ma_init)))
                 sst_set_xor(!(val & 0x20));
@@ -1633,10 +1654,10 @@ acpi_reg_write_intel(int size, uint16_t addr, uint8_t val, void *priv)
 static void
 acpi_reg_write_via_common(int size, uint16_t addr, uint8_t val, void *priv)
 {
-    acpi_t  *dev = (acpi_t *) priv;
-    int      shift16;
-    int      shift32;
-    int      level;
+    acpi_t *dev = (acpi_t *) priv;
+    int     shift16;
+    int     shift32;
+    int     level;
     uint32_t old;
     /* The VT82C596B's GP_STS also has THRM_STS, LID_STS, BL_STS and
        UW_STS (VT82C596B p. 73 / PDF 79); the VT82C586B's stops at bit 9
@@ -1696,7 +1717,7 @@ acpi_reg_write_via_common(int size, uint16_t addr, uint8_t val, void *priv)
                set until GBL_STS is cleared (VT82C586B p. 51 / PDF 57). */
             if (!(old & 0x0002) && (dev->regs.glbctl & 0x0002)) {
                 dev->regs.pmsts |= GBL_STS;
-                acpi_update_irq(dev);
+                    acpi_update_irq(dev);
             }
             break;
         case 0x2d:
@@ -1747,11 +1768,24 @@ acpi_via_bios_sts_cleared(acpi_t *dev)
         dev->regs.pmcntrl &= ~0x0004;
 }
 
+/* Optional override of the bus that is wired to the GPIO pins (a machine can attach
+   its own device there). With acpi_gpio_i2c_swap, GPIO1 is SDA and GPIO2 is SCL. */
+void *acpi_gpio_i2c      = NULL;
+int   acpi_gpio_i2c_swap = 0;
+
 static void
 acpi_i2c_set(acpi_t *dev)
 {
-    if (dev->i2c)
-        i2c_gpio_set(dev->i2c, !(dev->regs.gpio_dir & 0x02) || (dev->regs.gpio_val & 0x02), !(dev->regs.gpio_dir & 0x04) || (dev->regs.gpio_val & 0x04));
+    void   *bus  = acpi_gpio_i2c ? acpi_gpio_i2c : dev->i2c;
+    uint8_t pin1 = !(dev->regs.gpio_dir & 0x02) || (dev->regs.gpio_val & 0x02);
+    uint8_t pin2 = !(dev->regs.gpio_dir & 0x04) || (dev->regs.gpio_val & 0x04);
+
+    if (bus) {
+        if (acpi_gpio_i2c && acpi_gpio_i2c_swap)
+            i2c_gpio_set(bus, pin2, pin1);
+        else
+            i2c_gpio_set(bus, pin1, pin2);
+    }
 }
 
 static void
@@ -2992,7 +3026,7 @@ acpi_pwrbtn_timer(void *priv)
         const int old = acpi_smi_level(dev);
 
         dev->rtc_sts_seen = acpi_rtc_status;
-        acpi_update_irq(dev);
+            acpi_update_irq(dev);
         acpi_smi_edge(dev, old);
     }
     if (dev->sleeping && acpi_wake_source(dev))
@@ -3232,7 +3266,10 @@ acpi_apm_out(uint16_t port, uint8_t val, void *priv)
     } else {
         if (port == 0x0000) {
             dev->apm->cmd = val;
-            if (dev->vendor == VEN_INTEL)
+            /* APM_STS is set only when APMC_EN is on: Compaq's SMI handler turns
+               APMC_EN off, writes APMC itself and turns it back on, and must not
+               trigger itself again that way (Deskpro EN, Deskpro EP/SB). */
+            if ((dev->vendor == VEN_INTEL) && dev->apm->do_smi)
                 dev->regs.glbsts |= 0x20;
             acpi_raise_smi(dev, dev->apm->do_smi);
         } else
@@ -3292,6 +3329,11 @@ acpi_reset(void *priv)
                        otherwise POST applies the AC power loss policy, which powers off on invalid CMOS */
     if (machines[machine].init == machine_at_bravomst6233_init)
         dev->regs.gpireg[1] = (sound_card_current[0] == SOUND_INTERNAL) ? 0x1d : 0xfd;
+    /* Compaq Deskpro EN SFF:
+       - Bit 7 (GPI15): Expansion riser present (active low) - must be cleared as otherwise
+                        POST reports "917- Expansion riser not detected" */
+    else if (machines[machine].init == machine_at_deskproensff_init)
+        dev->regs.gpireg[1] = 0x7f;
     else if (machines[machine].init == machine_at_acerv65ma_init)
         /* Acer V65MA:
            - Bit 5: Must be cleared to avoid the password violated error.
@@ -3306,8 +3348,8 @@ acpi_reset(void *priv)
        - Bit 1: CMOS battery low (active high) */
     if ((machines[machine].init == machine_at_al440lx_init) ||
         (machines[machine].init == machine_at_se440bx2_init) ||
-        (machines[machine].init == machine_at_rc440bx_init) ||
-        (machines[machine].init == machine_at_bl440zx_init))
+		(machines[machine].init == machine_at_rc440bx_init) ||
+		(machines[machine].init == machine_at_aptiva2163_init))
         /* ED = Normal, DD (2-3) - Maintenance, BD, FD (none) - Recovery. */
         dev->regs.gpireg[2] = 0xed;
     else if ((machines[machine].init == machine_at_in440ex_init) ||
@@ -3387,7 +3429,7 @@ acpi_reset(void *priv)
            an SMI handler. */
         if ((dev->vendor != VEN_SIS_5582) && (dev->vendor != VEN_SIS_5595_1997) &&
             (dev->vendor != VEN_SIS_5595))
-            dev->regs.pmsts |= 0x8100;
+        dev->regs.pmsts |= 0x8100;
         dev->power_on = 0;
     }
 

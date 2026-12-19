@@ -294,6 +294,10 @@ sis_5511_host_to_pci_write(int addr, uint8_t val, void *priv)
             sis_5511_shadow_recalc(dev);
             break;
 
+        case 0x88 ... 0x8b: /* Software SMI command/data bytes, read back by the SMI handler */
+            dev->pci_conf[addr] = val;
+            break;
+
         case 0x90 ... 0x93: /* 5512 General Purpose Register Index */
             dev->pci_conf[addr] = val;
             break;
@@ -417,19 +421,32 @@ sis_5511_host_to_pci_reset(void *priv)
     mem_mapping_set_addr(&dev->slic_mapping, 0xffc00000, 0x00001000);
 }
 
+static sis_5511_host_to_pci_t *sis_5511_h2p_inst = NULL;
+
 static void
 sis_5511_host_to_pci_close(void *priv)
 {
     sis_5511_host_to_pci_t *dev = (sis_5511_host_to_pci_t *) priv;
 
+    sis_5511_h2p_inst = NULL;
     smram_del(dev->smram);
     free(dev);
+}
+
+/* Status der Software-SMI-Quellen (Register 69h), fuer Boards, die ihren
+   SMI-Status zusaetzlich ueber ein eigenes Register melden. */
+uint8_t
+sis_5511_smi_status(void)
+{
+    return (sis_5511_h2p_inst != NULL) ? sis_5511_h2p_inst->pci_conf[0x69] : 0x00;
 }
 
 static void *
 sis_5511_host_to_pci_init(UNUSED(const device_t *info))
 {
     sis_5511_host_to_pci_t *dev = (sis_5511_host_to_pci_t *) calloc(1, sizeof(sis_5511_host_to_pci_t));
+
+    sis_5511_h2p_inst = dev;
 
     dev->sis = device_get_common_priv();
 

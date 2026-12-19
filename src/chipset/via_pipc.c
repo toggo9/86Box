@@ -54,6 +54,13 @@
 #include <86box/snd_sb.h>
 #include <86box/nmi.h>
 
+/* Set by a machine whose BIOS expects the power-on IDE mode of the chip: legacy
+   (ports 1F0h/170h, IRQ 14/15) instead of the native mode preset by 86Box. */
+int via_pipc_ide_legacy = 0;
+/* Wenn gesetzt, wird der interne RTC der Southbridge von 70h/71h abgehaengt (Board hat einen
+   externen RTC, z.B. im Super-I/O). Vor dem Hinzufuegen des Geraets setzen, wird beim Schliessen geloescht. */
+int via_pipc_no_rtc = 0;
+
 /* Most revision numbers (PCI-ISA bridge or otherwise) were lifted from PCI device
    listings on forums, as VIA's datasheets are not very helpful regarding those. */
 #define VIA_PIPC_586A         0x05862500
@@ -559,7 +566,7 @@ pipc_reset_hard(void *priv)
     dev->ide_regs[0x06] = (dev->local == VIA_PIPC_686A) ? 0x90 : 0x80;
     dev->ide_regs[0x07] = 0x02;
     dev->ide_regs[0x08] = (dev->local == VIA_PIPC_596B) ? 0x10 : 0x06; /* only 596B has rev 0x10? */
-    dev->ide_regs[0x09] = 0x85;
+    dev->ide_regs[0x09] = via_pipc_ide_legacy ? 0x8a : 0x85;
     dev->ide_regs[0x0a] = 0x01;
     dev->ide_regs[0x0b] = 0x01;
 
@@ -2062,7 +2069,7 @@ pipc_reset(void *priv)
     acpi_set_irq_line(dev->acpi, 0x00);
 
     pipc_write(1, 0x04, 1, 0x80, priv);
-    pipc_write(1, 0x09, 1, 0x85, priv);
+    pipc_write(1, 0x09, 1, via_pipc_ide_legacy ? 0x00 : 0x85, priv);
     pipc_write(1, 0x10, 1, 0xf1, priv);
     pipc_write(1, 0x11, 1, 0x01, priv);
     pipc_write(1, 0x14, 1, 0xf5, priv);
@@ -2135,6 +2142,9 @@ pipc_init(const device_t *info)
         dev->smbus = device_add(&piix4_smbus_device);
 
     dev->nvr = device_add_params(&nvr_at_device, (void *) (uintptr_t) NVR_VIA);
+
+    if (via_pipc_no_rtc)
+        nvr_at_handler(0, 0x0070, dev->nvr);
 
     if (dev->local >= VIA_PIPC_596A) {
         dev->acpi = device_add(&acpi_via_596b_device);
@@ -2232,6 +2242,9 @@ pipc_close(void *priv)
     pipc_t *dev = (pipc_t *) priv;
 
     pipc_log("PIPC: close()\n");
+
+    via_pipc_ide_legacy = 0;
+    via_pipc_no_rtc     = 0;
 
     for (uint8_t i = 0; i < TRAP_MAX; i++)
         io_trap_remove(dev->io_traps[i].trap);

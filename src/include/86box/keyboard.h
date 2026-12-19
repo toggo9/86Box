@@ -22,9 +22,10 @@
 #include <stdint.h>
 
 #define FLAG_AT        0x00  /* dev is AT         */
+#define FLAG_PS2_KBD   0x10  /* dev is AT or PS/2 */
 #define FLAG_AX        0x08  /* dev is AX         */
-#define FLAG_PS2_KBD   0x10  /* dev is PS/2       */
-#define FLAG_PS55_KBD  0x20  /* dev is PS/55      */
+#define FLAG_PS2_KBD   0x10  /* dev is PS/2   */
+#define FLAG_PS55_KBD  0x20  /* dev is PS/55  */
 #define FLAG_LK250_KBD 0x40  /* dev is DEC LK250  */
 #define FLAG_TYPE_MASK 0x07  /* mask for kbd type */
 
@@ -202,13 +203,15 @@ typedef struct scancode {
 #define KBC_VEN_UMC              0x11
 #define KBC_VEN_SIS              0x12
 #define KBC_VEN_HP_VECTRA        0x13
-#define KBC_VEN_DEC_LK250        0x14
+#define KBC_VEN_ZENITH           0x14
+#define KBC_VEN_DEC_LK250        0x15
 #define KBC_VEN_MASK             0x1f
 
 #define KBC_FLAG_IS_ASIC   0x80000000
 #define KBC_FLAG_IS_CLONE  0x40000000
 #define KBC_FLAG_IS_GREEN  0x20000000
 #define KBC_FLAG_IS_TYPE2  0x10000000
+#define KBC_FLAG_FAST_A20_COMMANDS 0x08000000 /* Complete DDh/DFh on port write. */
 
 /* UPI-42 keyboard controller firmware image, relative to the ROM path. */
 #define KBC_UPI42_ROM_IBM_1983 "roms/kbc/ibm/1503033.bin"
@@ -354,6 +357,10 @@ extern void         kbc_at_set_wire_hook(void *priv,
                                          void (*wire_hook)(void *priv, int channel, uint8_t val),
                                          void *wire_priv);
 extern void         kbc_at_set_wire_takeover(void *priv, uint8_t channels);
+
+extern void         kbc_at_set_data_hook(void *priv,
+                                         int (*data_hook)(void *priv, int is_write, uint8_t *val),
+                                         void *hook_priv);
 
 extern void         kbc_at_dev_queue_reset(atkbc_dev_t *dev, uint8_t reset_main);
 extern uint8_t      kbc_at_dev_queue_pos(atkbc_dev_t *dev, uint8_t main);

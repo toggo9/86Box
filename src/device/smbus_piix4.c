@@ -24,6 +24,7 @@
 #include <86box/device.h>
 #include <86box/timer.h>
 #include <86box/i2c.h>
+#include <86box/machine.h>
 #include <86box/smbus.h>
 #include <86box/plat_fallthrough.h>
 #include "cpu.h"
@@ -370,6 +371,9 @@ smbus_piix4_init(const device_t *info)
 
     timer_add(&dev->response_timer, smbus_piix4_response, dev, 0);
 
+	if ((machines[machine].init == machine_at_sahara2_init) || (machines[machine].init == machine_at_vl609_init) || (machines[machine].init == machine_at_vb609_init))
+		smbus_piix4_setclock(dev, 65536); /* default to 16.384 KHz */
+	else
     smbus_piix4_setclock(dev, 16384); /* default to 16.384 KHz */
 
     return dev;

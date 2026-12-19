@@ -1481,7 +1481,11 @@ esp_reg_read(esp_t *dev, uint32_t saddr)
             esp_log("Read Sequence Step=%02x, intr=%02x.\n", ret, dev->rregs[ESP_RINTR]);
             break;
         case ESP_CFG2:
-            ret = dev->rregs[ESP_CFG2] & 0x40;
+            /* On the Am53C974 all eight bits of Control Register 2 read back
+               as written (DAE, LSP, SBO, TSDR, S2FE, ACDPE, PGRP, PGDP); the
+               PCscsi BIOS of the Compaq Deskpro XL writes 48h and checks for
+               it, as Linux's esp_scsi.c checks bits 3 and 0. */
+            ret = dev->mca ? (dev->rregs[ESP_CFG2] & 0x40) : dev->rregs[ESP_CFG2];
             esp_log("Read CFG2 Register=%02x.\n", ret);
             break;
         default:
@@ -1628,7 +1632,7 @@ esp_reg_write(esp_t *dev, uint32_t saddr, uint32_t val)
             esp_log("ESP CFG1=%02x.\n", val);
             break;
         case ESP_CFG2:
-            dev->rregs[ESP_CFG2] = val & ~0x8f;
+            dev->rregs[ESP_CFG2] = dev->mca ? (val & ~0x8f) : val;
             esp_log("ESP CFG2=%02x.\n", dev->rregs[ESP_CFG2]);
             break;
         case ESP_CFG3:

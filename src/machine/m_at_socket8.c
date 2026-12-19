@@ -38,6 +38,12 @@
 #include <86box/video.h>
 #include "cpu.h"
 #include <86box/machine.h>
+#include <86box/drb_probe.h>
+#include <86box/network.h>
+#include <86box/scsi.h>
+#include <86box/scsi_ncr53c8xx.h>
+#include <86box/port_92.h>
+#include <86box/hp_xu6_board.h>
 
 /* i450KX */
 int
@@ -345,6 +351,314 @@ machine_at_ficpo6000_init(const machine_t *model)
     return ret;
 }
 
+static void
+machine_at_ppro_gpio_init(void)
+{
+    uint32_t gpio = 0xffffe0cf;
+    uint16_t addr;
+
+    /* Return to this after CS4232 PnP is working. */
+    /* Register 0x0078 (Undocumented): */
+    /* Bit 5,4: Vibra 16S base address: 0 = 220h, 1 = 260h, 2 = 240h, 3 = 280h. */
+    /*device_context(machine_get_snd_device(machine));
+    addr = device_get_config_hex16("base");
+    switch (addr) {
+        case 0x0220:
+            gpio |= 0xffff00cf;
+            break;
+        case 0x0240:
+            gpio |= 0xffff00ef;
+            break;
+        case 0x0260:
+            gpio |= 0xffff00df;
+            break;
+        case 0x0280:
+            gpio |= 0xffff00ff;
+            break;
+    }
+    device_context_restore();*/
+
+    /* Register 0x0079: */
+    /* Bit 7: 0 = Clear password, 1 = Keep password. */
+    /* Bit 6: 0 = NVRAM cleared by jumper, 1 = NVRAM normal. */
+    /* Bit 5: 0 = CMOS Setup disabled, 1 = CMOS Setup enabled. */
+    /* Bit 4: External CPU clock (Switch 8). */
+    /* Bit 3: External CPU clock (Switch 7). */
+    /*        50 MHz: Switch 7 = Off, Switch 8 = Off. */
+    /*        60 MHz: Switch 7 = On, Switch 8 = Off. */
+    /*        66 MHz: Switch 7 = Off, Switch 8 = On. */
+    /* Bit 2: 0 = On-board audio absent, 1 = On-board audio present. */
+    /* Bit 1: 0 = Soft-off capable power supply present, 1 = Soft-off capable power supply absent. */
+    /* Bit 0: 0 = 2x multiplier, 1 = 1.5x multiplier (Switch 6). */
+    /* NOTE: A bit is read as 1 if switch is off, and as 0 if switch is on. */
+    if (cpu_busspeed <= 50000000)
+        gpio |= 0xffff0000;
+    else if ((cpu_busspeed > 50000000) && (cpu_busspeed <= 60000000))
+        gpio |= 0xffff0800;
+    else if (cpu_busspeed > 60000000)
+        gpio |= 0xffff1000;
+
+    if (sound_card_current[0] == SOUND_INTERNAL)
+        gpio |= 0xffff0400;
+
+	if ((cpu_dmulti > 2.5) && (cpu_dmulti <= 3.0))
+		gpio |= 0xffffe5df;
+
+    machine_set_gpio_default(gpio);
+}
+
+int
+machine_at_prolineappro_init(const machine_t *model)
+{
+    int ret;
+
+    ret = bios_load_linear("roms/machines/prolineappro/intel.bin",
+                           0x000c0000, 262144, 0);
+
+    if (bios_only || !ret)
+        return ret;
+
+    machine_at_common_init(model);
+	machine_at_ppro_gpio_init();
+
+    pci_init(PCI_CONFIG_TYPE_1);
+    pci_register_slot(0x19, PCI_CARD_NORTHBRIDGE,     0, 0, 0, 0);
+    pci_register_slot(0x14, PCI_CARD_NORTHBRIDGE_SEC, 0, 0, 0, 0);
+    pci_register_slot(0x02, PCI_CARD_SOUTHBRIDGE,     0, 0, 0, 0);
+    pci_register_slot(0x06, PCI_CARD_NORMAL,          1, 2, 3, 4);
+    pci_register_slot(0x0A, PCI_CARD_NORMAL,          4, 1, 2, 3);
+    pci_register_slot(0x0C, PCI_CARD_NORMAL,          3, 4, 1, 2);
+    pci_register_slot(0x0E, PCI_CARD_NORMAL,          2, 3, 4, 1);
+    device_add(&i450kx_device);
+    device_add(&piix_device);
+    device_add_params(&pc87306_device, (void *) PCX730X_AMI);
+    device_add(&intel_flash_bxt_ami_device);
+
+    return ret;
+}
+
+int
+machine_at_bravomst6150_init(const machine_t *model)
+{
+    int ret;
+
+    ret = bios_load_linear("roms/machines/bravomst6150/intel.bin",
+                           0x000c0000, 262144, 0);
+
+    if (bios_only || !ret)
+        return ret;
+
+    machine_at_common_init(model);
+	machine_at_ppro_gpio_init();
+
+    pci_init(PCI_CONFIG_TYPE_1);
+    pci_register_slot(0x19, PCI_CARD_NORTHBRIDGE,     0, 0, 0, 0);
+    pci_register_slot(0x14, PCI_CARD_NORTHBRIDGE_SEC, 0, 0, 0, 0);
+    pci_register_slot(0x02, PCI_CARD_SOUTHBRIDGE,     0, 0, 0, 0);
+    pci_register_slot(0x06, PCI_CARD_NORMAL,          1, 2, 3, 4);
+    pci_register_slot(0x0A, PCI_CARD_NORMAL,          4, 1, 2, 3);
+    pci_register_slot(0x0C, PCI_CARD_NORMAL,          3, 4, 1, 2);
+    pci_register_slot(0x0E, PCI_CARD_NORMAL,          2, 3, 4, 1);
+    device_add(&i450kx_device);
+    device_add(&piix_device);
+    device_add_params(&pc87306_device, (void *) PCX730X_AMI);
+    device_add(&intel_flash_bxt_ami_device);
+
+    return ret;
+}
+
+int
+machine_at_pc360_6598_init(const machine_t *model)
+{
+    int ret;
+
+    ret = bios_load_linear("roms/machines/pc360_6598/intel.bin",
+                           0x000c0000, 262144, 0);
+
+    if (bios_only || !ret)
+        return ret;
+
+    machine_at_common_init(model);
+	machine_at_ppro_gpio_init();
+
+    pci_init(PCI_CONFIG_TYPE_1);
+    pci_register_slot(0x19, PCI_CARD_NORTHBRIDGE,     0, 0, 0, 0);
+    pci_register_slot(0x14, PCI_CARD_NORTHBRIDGE_SEC, 0, 0, 0, 0);
+    pci_register_slot(0x02, PCI_CARD_SOUTHBRIDGE,     0, 0, 0, 0);
+    pci_register_slot(0x06, PCI_CARD_NORMAL,          1, 2, 3, 4);
+    pci_register_slot(0x0A, PCI_CARD_NORMAL,          4, 1, 2, 3);
+    pci_register_slot(0x0C, PCI_CARD_NORMAL,          3, 4, 1, 2);
+    pci_register_slot(0x0E, PCI_CARD_NORMAL,          2, 3, 4, 1);
+    device_add(&i450kx_device);
+    device_add(&piix_device);
+    device_add_params(&pc87306_device, (void *) PCX730X_AMI);
+    device_add(&intel_flash_bxt_ami_device);
+
+    return ret;
+}
+
+int
+machine_at_po6000_init(const machine_t *model)
+{
+    int ret = 0;
+    const char* fn;
+
+    /* No ROMs available */
+    if (!device_available(model->device))
+        return ret;
+
+    device_context(model->device);
+    fn = device_get_bios_file(machine_get_device(machine), device_get_config_bios("bios"), 0);
+    ret = bios_load_linear(fn, 0x000e0000, 131072, 0);
+    device_context_restore();
+
+    machine_at_common_init(model);
+
+    pci_init(PCI_CONFIG_TYPE_1);
+    pci_register_slot(0x19, PCI_CARD_NORTHBRIDGE,     0, 0, 0, 0);
+    pci_register_slot(0x14, PCI_CARD_NORTHBRIDGE_SEC, 0, 0, 0, 0);
+    pci_register_slot(0x02, PCI_CARD_SOUTHBRIDGE,     0, 0, 0, 0);
+    pci_register_slot(0x0C, PCI_CARD_IDE,             0, 0, 0, 0);
+    pci_register_slot(0x03, PCI_CARD_NORMAL,          1, 2, 3, 4);
+    pci_register_slot(0x04, PCI_CARD_NORMAL,          2, 3, 4, 1);
+    pci_register_slot(0x05, PCI_CARD_NORMAL,          3, 4, 1, 2);
+    pci_register_slot(0x06, PCI_CARD_NORMAL,          4, 1, 2, 3);
+    device_add(&i450kx_device); /* 450GX is a superset of the 450KX */
+    {
+        static const ioapic_legacy_irq_routing_t p6rp4_irq_routing = {
+            .irq_to_intin = IOAPIC_LEGACY_IRQ_ROUTE_ISA
+        };
+        /* An AMI BIOS (AMIBIOS 0106 for SMC): its last POST code before
+           booting is 00h (IOAPIC_POST_TRIGGER_AMI). */
+        void *ioapic = device_add_params(&ioapic_validated_up_device,
+                                         (void *) (IOAPIC_TOPOLOGY_UP_APIC_DEFAULT | IOAPIC_POST_TRIGGER_AMI));
+
+        ioapic_set_legacy_irq_routing(ioapic, &p6rp4_irq_routing);
+    }
+    device_add(&sio_zb_device);
+    device_add(machine_get_ide_device(machine));
+    device_add_params(&pc87306_device, (void *) PCX730X_PHOENIX_42);
+    device_add(&sst_flash_29ee010_device);
+
+    return ret;
+}
+
+static const device_config_t po6000_config[] = {
+    // clang-format off
+    {
+        .name = "bios",
+        .description = "BIOS Version",
+        .type = CONFIG_BIOS,
+        .default_string = "405F03C",
+        .default_int = 0,
+        .file_filter = "",
+        .spinner = { 0 }, /*W1*/
+        .bios = {
+            { .name = "PhoenixBIOS 4.05 - Revision 405F03C (CD-ROM Boot support)", .internal_name = "405F03C", .bios_type = BIOS_NORMAL,
+              .files_no = 1, .local = 0, .size = 131072, .files = { "roms/machines/po6000/405F03C.ROM", "" } },
+            { .name = "PhoenixBIOS 4.05 - Revision 405F05C (No CD-ROM Boot support)", .internal_name = "405F05C", .bios_type = BIOS_NORMAL,
+              .files_no = 1, .local = 0, .size = 131072, .files = { "roms/machines/po6000/405F05C.ROM", "" } },
+            { .files_no = 0 }
+        },
+    },
+    { .name = "", .description = "", .type = CONFIG_END }
+    // clang-format on
+};
+
+
+
+const device_t po6000_device = {
+    .name          = "FIC PO-6000",
+    .internal_name = "po6000_device",
+    .flags         = 0,
+    .local         = 0,
+    .init          = NULL,
+    .close         = NULL,
+    .reset         = NULL,
+    .available 	   = NULL,
+    .speed_changed = NULL,
+    .force_redraw  = NULL,
+    .config        = po6000_config
+};
+
+int
+machine_at_msmt329_init(const machine_t *model)
+{
+    int ret;
+
+    ret = bios_load_linear("roms/machines/msmt329/7640e.rom",
+                           0x000e0000, 131072, 0);
+
+    if (bios_only || !ret)
+        return ret;
+
+    machine_at_common_init(model);
+
+    pci_init(PCI_CONFIG_TYPE_1);
+    pci_register_slot(0x19, PCI_CARD_NORTHBRIDGE,     0, 0, 0, 0);
+    pci_register_slot(0x14, PCI_CARD_NORTHBRIDGE_SEC, 0, 0, 0, 0);
+    pci_register_slot(0x02, PCI_CARD_SOUTHBRIDGE,     0, 0, 0, 0);
+    pci_register_slot(0x07, PCI_CARD_IDE,             0xFE, 0xFF, 0, 0);
+    pci_register_slot(0x0B, PCI_CARD_NORMAL,          4, 1, 2, 3);
+    pci_register_slot(0x0C, PCI_CARD_NORMAL,          1, 2, 3, 4);
+    pci_register_slot(0x0D, PCI_CARD_NORMAL,          1, 2, 3, 4);
+	pci_register_slot(0x0D, PCI_CARD_NORMAL,          2, 3, 4, 1);
+	pci_register_slot(0x0E, PCI_CARD_NORMAL,          2, 3, 4, 1);
+    pci_register_slot(0x0E, PCI_CARD_NORMAL,          3, 4, 1, 2);
+	pci_register_slot(0x0F, PCI_CARD_NORMAL,          3, 4, 1, 2);
+	pci_register_slot(0x0F, PCI_CARD_NORMAL,          4, 1, 2, 3);
+	pci_register_slot(0x05, PCI_CARD_NORMAL,          2, 0, 0, 0);
+    device_add(&i450kx_device);
+    device_add(&sio_zb_device);
+    device_add(machine_get_ide_device(machine));
+    device_add_params(&fdc37c93x_device, (void *) (FDC37XXX5 | FDC37C93X_NORMAL));
+    device_add(&sst_flash_29ee010_device);
+
+    return ret;
+}
+
+int
+machine_at_m6pi_init(const machine_t *model)
+{
+	static const ioapic_legacy_irq_routing_t m6pi_irq_routing = {
+        .irq_to_intin = IOAPIC_LEGACY_IRQ_ROUTE_SIOA
+    };
+    void *sio;
+    void *ioapic;
+    int ret;
+
+    ret = bios_load_linear("roms/machines/m6pi/M6PI.05",
+                           0x000e0000, 131072, 0);
+
+    if (bios_only || !ret)
+        return ret;
+
+    machine_at_common_init(model);
+
+    pci_init(PCI_CONFIG_TYPE_1);
+    pci_register_slot(0x19, PCI_CARD_NORTHBRIDGE,     0, 0, 0, 0);
+    pci_register_slot(0x14, PCI_CARD_NORTHBRIDGE_SEC, 0, 0, 0, 0);
+    pci_register_slot(0x03, PCI_CARD_SOUTHBRIDGE,     0, 0, 0, 0);
+    pci_register_slot(0x0C, PCI_CARD_IDE,             0, 0, 0, 0);
+    pci_register_slot(0x0D, PCI_CARD_NORMAL,      1, 3, 2, 4); /* Slot 01 */
+    pci_register_slot(0x0E, PCI_CARD_NORMAL,      2, 3, 4, 1); /* Slot 02 */
+	pci_register_slot(0x0F, PCI_CARD_NORMAL,      2, 1, 3, 4); /* Slot 03 */
+    device_add(&i450kx_device);
+     sio = device_add(&sio_a_device);
+    /* The SIO.A's I/O APIC: the BIOS gives it ID 2 at FEC00000h and lists
+       the ISA IRQs on it in its MP table (Award: its last POST code before
+       booting is FFh). */
+    ioapic = device_add_params(&ioapic_validated_up_device,
+                               (void *) (IOAPIC_TOPOLOGY_UP_APIC_DEFAULT | IOAPIC_VARIANT_ESC));
+    ioapic_set_legacy_irq_routing(ioapic, &m6pi_irq_routing);
+    sio_a_set_ioapic(sio, ioapic);
+    device_add(machine_get_ide_device(machine));
+    device_add_params(&fdc37c93x_device, (void *) (FDC37XXX5 | FDC37C93X_NORMAL));
+    device_add(&intel_flash_bxt_device);
+
+    return ret;
+}
+
 /* i440FX */
 int
 machine_at_acerv60n_init(const machine_t *model)
@@ -367,12 +681,39 @@ machine_at_acerv60n_init(const machine_t *model)
     pci_register_slot(0x10, PCI_CARD_NORMAL,      3, 4, 1, 2);
     pci_register_slot(0x12, PCI_CARD_NORMAL,      4, 1, 2, 3);
     pci_register_slot(0x0C, PCI_CARD_NORMAL,      2, 3, 4, 1);
-
     device_add(&i440fx_device);
     device_add(&piix3_device);
     device_add_params(&fdc37c93x_device, (void *) (FDC37XXX5 | FDC37C93X_NORMAL));
     device_add(&sst_flash_29ee010_device);
     spd_register(SPD_TYPE_SDRAM, 0x7, 128);
+
+    return ret;
+}
+
+int
+machine_at_dual6st_init(const machine_t *model)
+{
+    int ret;
+
+    ret = bios_load_linear("roms/machines/dual6st/10175.BIN",
+                           0x000e0000, 131072, 0);
+
+    if (bios_only || !ret)
+        return ret;
+
+    machine_at_common_init(model);
+
+    pci_init(PCI_CONFIG_TYPE_1);
+    pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 0, 0, 0, 0);
+    pci_register_slot(0x01, PCI_CARD_SOUTHBRIDGE, 0, 0, 0, 0);
+    pci_register_slot(0x11, PCI_CARD_NORMAL,      4, 1, 2, 3);
+    pci_register_slot(0x12, PCI_CARD_NORMAL,      3, 4, 1, 2);
+    pci_register_slot(0x13, PCI_CARD_NORMAL,      2, 3, 4, 1);
+    pci_register_slot(0x14, PCI_CARD_NORMAL,      1, 2, 3, 4);
+    device_add(&i440fx_device);
+    device_add(&piix3_ioapic_device);
+    device_add_params(&pc87306_device, (void *) PCX730X_PHOENIX_42);
+    device_add(&sst_flash_29ee010_device);
 
     return ret;
 }
@@ -414,7 +755,6 @@ machine_at_8600ttc_init(const machine_t *model)
     pci_register_slot(0x09, PCI_CARD_NORMAL,      2, 3, 4, 1);
     pci_register_slot(0x0A, PCI_CARD_NORMAL,      3, 4, 1, 2);
     pci_register_slot(0x0B, PCI_CARD_NORMAL,      4, 1, 2, 3);
-
     device_add(&i440fx_device);
     device_add(&piix3_device);
     device_add_params(machine_get_kbc_device(machine), (void *) model->kbc_params);
@@ -423,6 +763,144 @@ machine_at_8600ttc_init(const machine_t *model)
 
     return ret;
 }
+
+int
+machine_at_deskproppro_init(const machine_t *model)
+{
+    int ret;
+
+    ret = bios_load_linear("roms/machines/deskproppro/deskproppro.ROM",
+                           0x000e0000, 131072, 0);
+
+    if (bios_only || !ret)
+        return ret;
+
+    device_add(&dp_flash_device);
+    device_add(&dp_eep_device);
+
+    machine_at_common_init(model);
+
+    pci_init(PCI_CONFIG_TYPE_1);
+    pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 0, 0, 0, 0);
+    pci_register_slot(0x0F, PCI_CARD_SOUTHBRIDGE, 1, 2, 3, 4);
+    pci_register_slot(0x03, PCI_CARD_NORMAL,      2, 3, 4, 1);
+    pci_register_slot(0x04, PCI_CARD_NORMAL,      3, 4, 1, 2);
+	pci_register_slot(0x0F, PCI_CARD_VIDEO,       1, 0, 0, 0);
+
+    device_add(&i440fx_device);
+	device_add(&piix3_device);
+    device_add(&port_92_device);
+    device_add_params(&pc87306_device, (void *) (PCX730X_AMI));
+	
+	device_add(&compaq_security_device);
+
+    return ret;
+}
+
+extern const device_t dec21152_device;
+
+int
+machine_at_profwork5000_init(const machine_t *model)
+{
+    int ret;
+    int bus_index;
+
+    ret = bios_load_linear("roms/machines/profwork5000/rompaq.bin",
+                           0x000c0000, 262144, 0);
+
+    if (bios_only || !ret)
+        return ret;
+
+    machine_at_common_init(model);
+
+    pci_init(PCI_CONFIG_TYPE_1);
+    pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 0, 0, 0, 0);
+    pci_register_slot(0x14, PCI_CARD_SOUTHBRIDGE, 0, 0, 0, 0);
+    pci_register_slot(0x0B, PCI_CARD_NORMAL,      1, 2, 3, 4);
+    pci_register_slot(0x0A, PCI_CARD_NORMAL,      2, 3, 4, 1);
+    pci_register_slot(0x09, PCI_CARD_NORMAL,      3, 4, 1, 2);
+    pci_register_slot(0x08, PCI_CARD_NORMAL,      4, 1, 2, 3);
+    pci_register_slot(0x06, PCI_CARD_BRIDGE,      1, 2, 3, 4);
+
+    device_add(&i440fx_device);
+    /* 82093AA I/O APIC and the processor's local APIC: the BIOS reads the
+       BSP's APIC ID at FEE00020h for its MP table. */
+    {
+        static const ioapic_legacy_irq_routing_t irq_routing = {
+            .irq_to_intin  = IOAPIC_LEGACY_IRQ_ROUTE_ISA,
+            .pirq_to_intin = IOAPIC_PIRQ_ROUTE_82093AA
+        };
+        void *ioapic = device_add_params(&ioapic_validated_up_device,
+                                         (void *) IOAPIC_TOPOLOGY_UP_APIC_DEFAULT);
+
+        ioapic_set_legacy_irq_routing(ioapic, &irq_routing);
+    }
+    device_add_params(&drb_probe_device, (void *) (uintptr_t) 8);
+    device_add(&cpq_osb_pw_device);
+    device_add(&port_92_device);
+    device_add_params(&pc87306_device, (void *) (PCX730X_AMI | PCX7306_BASE_398));
+	device_add(&amd_flash_am29f002t_device);
+
+    /* Secondary PCI bus: Ethernet (device 11) and Ultra SCSI (device 12). */
+    bus_index = pci_bridge_get_bus_index(device_add(&dec21152_device));
+    pci_register_bus_slot(bus_index, 0x0B, PCI_CARD_NETWORK, 1, 0, 0, 0);
+    pci_register_bus_slot(bus_index, 0x0C, PCI_CARD_SCSI,    1, 0, 0, 0);
+
+    if (sound_card_current[0] == SOUND_INTERNAL)
+        device_add(machine_get_snd_device(machine));
+
+    if ((net_cards_conf[0].device_num == NET_INTERNAL) && machine_get_net_device(machine))
+        device_add(machine_get_net_device(machine));
+
+    if ((scsi_card_current[0] == SCSI_CARD_INTERNAL) && machine_get_scsi_device(machine))
+        device_add(machine_get_scsi_device(machine));
+
+    return ret;
+}
+
+static uint8_t profwork5000_ssc_data[4] = { 0x03, 0x34, 0xff, 0xff };
+static uint8_t profwork5000_ssc_pos;
+static uint8_t profwork5000_gpio78 = 0xff;
+static uint8_t profwork5000_gpio79 = 0xff;
+
+static uint8_t
+profwork5000_ratio_straps(void)
+{
+    /* BIOS table, indexed by bits 7:5: 2, 4, 3, 5, 2.5, 4.5, 3.5, 5.5 */
+    static const uint8_t half_ratio[8] = { 4, 8, 6, 10, 5, 9, 7, 11 };
+    int                  want         = (int) (cpu_dmulti * 2.0 + 0.5);
+
+    for (uint8_t i = 0; i < 8; i++) {
+        if (half_ratio[i] == want)
+            return i << 5;
+    }
+
+    return 0xe0;
+}
+
+uint32_t
+machine_at_profwork5000_gpio_handler(uint8_t write, uint32_t val)
+{
+    if (write) {
+        uint8_t new78 = val & 0xff;
+        uint8_t rise  = new78 & ~profwork5000_gpio78;
+
+        if (rise & 0x40) {
+            profwork5000_ssc_pos     = 0;
+            profwork5000_ssc_data[3] = profwork5000_ratio_straps() | 0x1f;
+        }
+        if (rise & 0x80) {
+            profwork5000_gpio79 = (profwork5000_ssc_pos < 4) ? profwork5000_ssc_data[profwork5000_ssc_pos] : 0xff;
+            if (profwork5000_ssc_pos < 4)
+                profwork5000_ssc_pos++;
+        }
+        profwork5000_gpio78 = new78;
+    }
+
+    return 0xffff0000 | (((uint32_t) profwork5000_gpio79) << 8) | profwork5000_gpio78;
+}
+
+
 
 int
 machine_at_686nx_init(const machine_t *model)
@@ -444,12 +922,84 @@ machine_at_686nx_init(const machine_t *model)
     pci_register_slot(0x09, PCI_CARD_NORMAL,      2, 3, 4, 1);
     pci_register_slot(0x0A, PCI_CARD_NORMAL,      3, 4, 1, 2);
     pci_register_slot(0x0B, PCI_CARD_NORMAL,      4, 1, 2, 3);
+    device_add(&i440fx_device);
+    device_add(&piix3_device);
+    device_add_params(machine_get_kbc_device(machine), (void *) model->kbc_params); // Uses the AMIKEY keyboard controller
+    device_add_params(&um8669f_device, (void *) 0);
+    device_add(&intel_flash_bxt_device);
+
+    return ret;
+}
+
+uint32_t
+machine_at_pc365_gpio_handler(uint8_t write, uint32_t val)
+{
+    uint32_t ret = 0;
+
+    if (write)
+        ibm_flash_select_upper(!!(val & 0x10));
+
+    if (!write) {
+        /* Jumper fuer den Bustakt an GPIO 78h Bit 1:0 (wie beim PC 300GL): 00 = 50 MHz,
+           10 = 60 MHz, 01 = 66 MHz. Das BIOS zeigt Bustakt mal Multiplikator aus diesen
+           Jumpern an, es misst nicht. Fuer das PC 365 aus dem BIOS uebernommen, nicht an
+           echter Hardware geprueft. */
+        if (cpu_busspeed >= 63000000)
+            ret |= 0x01;
+        else if (cpu_busspeed >= 55000000)
+            ret |= 0x02;
+
+        /* Multiplikator an Bit 3:2: 00 = 2,5 / 01 = 3 / 10 = 2 / 11 = 1,5 (wie 300GL). */
+        if (cpu_dmulti >= 2.9)
+            ret |= 0x04;
+        else if (cpu_dmulti >= 2.4)
+            ret |= 0x00;
+        else if (cpu_dmulti >= 1.9)
+            ret |= 0x08;
+        else
+            ret |= 0x0c;
+    }
+
+    return ret;
+}
+
+int
+machine_at_pc365_init(const machine_t *model)
+{
+    int ret;
+
+    ret = bios_load_linear("roms/machines/pc365/BIOS.ROM", 0x000c0000, 262144, 0);
+
+    if (bios_only || !ret)
+        return ret;
+
+    machine_at_common_init(model);
+    soft_reset_pci = 1;
+
+    pci_init(PCI_CONFIG_TYPE_1);
+    pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 0, 0, 0, 0);
+    pci_register_slot(0x07, PCI_CARD_SOUTHBRIDGE, 0, 0, 0, 0);
+    pci_register_slot(0x0B, PCI_CARD_NORMAL,      1, 2, 3, 4);
+    pci_register_slot(0x0C, PCI_CARD_NORMAL,      2, 3, 4, 1);
+    pci_register_slot(0x0D, PCI_CARD_NORMAL,      3, 4, 1, 2);
+    pci_register_slot(0x0E, PCI_CARD_NORMAL,      4, 1, 2, 3);
 
     device_add(&i440fx_device);
     device_add(&piix3_device);
-    device_add_params(machine_get_kbc_device(machine), (void *) model->kbc_params);
-    device_add_params(&um8669f_device, (void *) 0);
-    device_add(&intel_flash_bxt_device);
+    {
+        /* Ein-Prozessor-Verdrahtung wie bei der S2DGE (angenommen). */
+        static const ioapic_legacy_irq_routing_t pc365_irq_routing = {
+            .irq_to_intin  = IOAPIC_LEGACY_IRQ_ROUTE_ISA,
+            .pirq_to_intin = IOAPIC_PIRQ_ROUTE_82093AA
+        };
+        void *ioapic = device_add_params(&ioapic_validated_up_device,
+                                         (void *) IOAPIC_TOPOLOGY_UP_APIC_DEFAULT);
+
+        ioapic_set_legacy_irq_routing(ioapic, &pc365_irq_routing);
+    }
+    device_add_params(&pc87307_device, (void *) (PCX730X_PHOENIX_42 | PCX7307_PC87307));
+	device_add(&pc300gl_i2c_device);
+    device_add(&ibm_flash_amd_device);
 
     return ret;
 }
@@ -496,6 +1046,39 @@ machine_at_ap440fx_init(const machine_t *model)
 
     if (gfxcard[0] == VID_INTERNAL)
         device_add(machine_get_vid_device(machine));
+
+    return ret;
+}
+
+int
+machine_at_bravomst6xx0_init(const machine_t *model)
+{
+    int ret;
+
+    ret = bios_load_intel("roms/machines/bravomst6xx0/1004CS1Q.BIO",
+                          "roms/machines/bravomst6xx0/1004CS1Q.RCV",
+                           262144, 1);
+
+    if (bios_only || !ret)
+        return ret;
+
+    machine_at_common_init(model);
+
+    pci_init(PCI_CONFIG_TYPE_1);
+    pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 0, 0, 0, 0);
+    pci_register_slot(0x0B, PCI_CARD_NORMAL,      1, 2, 3, 4);
+    pci_register_slot(0x0F, PCI_CARD_NORMAL,      4, 1, 2, 3);
+    pci_register_slot(0x11, PCI_CARD_NORMAL,      3, 4, 1, 2);
+    pci_register_slot(0x13, PCI_CARD_NORMAL,      2, 3, 4, 1);
+    pci_register_slot(0x07, PCI_CARD_SOUTHBRIDGE, 0, 0, 0, 0);
+    device_add(&i440fx_device);
+    device_add(&piix3_device);
+    device_add_params(&pc87307_device, (void *) (PCX730X_AMI | PCX7307_PC87307));
+
+    device_add(&intel_flash_bxt_ami_device);
+
+    if (sound_card_current[0] == SOUND_INTERNAL)
+        device_add(machine_get_snd_device(machine));
 
     return ret;
 }
@@ -649,6 +1232,148 @@ machine_at_vs440fx_init(const machine_t *model)
 }
 
 int
+machine_at_w6li_init(const machine_t *model)
+{
+    int ret;
+
+    ret = bios_load_linear("roms/machines/w6li/W6LNSNH3.ROM",
+                           0x000c0000, 262144, 0);
+
+    if (bios_only || !ret)
+        return ret;
+
+    machine_at_common_init(model);
+
+    pci_init(PCI_CONFIG_TYPE_1);
+    pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 0, 0, 0, 0);
+    pci_register_slot(0x07, PCI_CARD_SOUTHBRIDGE, 1, 2, 3, 4);
+	pci_register_slot(0x0F, PCI_CARD_NORMAL,      4, 1, 2, 3);
+	pci_register_slot(0x10, PCI_CARD_NORMAL,      3, 4, 1, 2);
+	pci_register_slot(0x11, PCI_CARD_NORMAL,      2, 3, 4, 1);
+	pci_register_slot(0x12, PCI_CARD_NORMAL,      1, 2, 3, 4);
+    device_add(&i440fx_device);
+    device_add(&piix3_ioapic_device);
+	device_add(&ioapic_device);
+    device_add_params(machine_get_kbc_device(machine), (void *) model->kbc_params);
+    device_add_params(&fdc37c93x_device, (void *) (FDC37XXX5 | FDC37C93X_NORMAL));
+    device_add(&intel_flash_bxt_device);
+
+    return ret;
+}
+
+int
+machine_at_d970_init(const machine_t *model)
+{
+    int ret;
+
+    ret = bios_load_linear("roms/machines/d970/BIOS.ROM",
+                           0x00080000, 524288, 0);
+
+    if (bios_only || !ret)
+        return ret;
+
+    machine_at_common_init(model);
+    device_add_params(machine_get_kbc_device(machine), (void *) model->kbc_params);
+
+    pci_init(PCI_CONFIG_TYPE_1);
+    pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 0, 0, 0, 0);
+    pci_register_slot(0x07, PCI_CARD_SOUTHBRIDGE, 0, 0, 0, 0);
+    pci_register_slot(0x04, PCI_CARD_BRIDGE,      0, 0, 0, 0);
+    pci_register_slot(0x0B, PCI_CARD_VIDEO,       1, 2, 3, 4);
+    pci_register_slot(0x0C, PCI_CARD_NORMAL,      2, 3, 4, 1);
+    pci_register_slot(0x0D, PCI_CARD_NORMAL,      3, 4, 1, 2);
+    pci_register_slot(0x0E, PCI_CARD_NORMAL,      4, 1, 2, 3);
+
+    device_add(&i440fx_device);
+    device_add(&piix3_device);
+    device_add_params(&fdc37c669_device, (void *) (FDC37C6XX_IDE_PRI | FDC37C6XX_IRQ_PLUS2));
+    device_add(&d970_fdc_device);
+    device_add(&amd_flash_29f040_device);
+    if (gfxcard[0] == VID_INTERNAL)
+        device_add(machine_get_vid_device(machine));
+
+    device_add(&d970_asic_device);
+
+    return ret;
+}
+
+int
+machine_at_d983_init(const machine_t *model)
+{
+    int ret;
+ 
+    ret = bios_load_linear("roms/machines/d983/omf.bin",
+                           0x000c0000, 262144, 0);
+ 
+    if (bios_only || !ret)
+        return ret;
+ 
+    machine_at_common_init(model);
+ 
+    pci_init(PCI_CONFIG_TYPE_1);
+    pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 0, 0, 0, 0);
+    pci_register_slot(0x07, PCI_CARD_SOUTHBRIDGE, 0, 0, 0, 0);
+    pci_register_slot(0x02, PCI_CARD_BRIDGE,      0, 0, 0, 0);
+    pci_register_slot(0x03, PCI_CARD_VIDEO,       4, 0, 0, 0);
+    pci_register_slot(0x10, PCI_CARD_NORMAL,      4, 1, 2, 3);
+    pci_register_slot(0x11, PCI_CARD_NORMAL,      3, 2, 4, 1);
+    pci_register_slot(0x12, PCI_CARD_NORMAL,      2, 1, 3, 4);
+	pci_register_slot(0x13, PCI_CARD_NORMAL,      1, 3, 2, 4);
+ 
+    device_add(&i440fx_device);
+    device_add(&piix3_device);
+    device_add_params(&fdc37c93x_device, (void *) (FDC37XXX5 | FDC37C93X_NORMAL));
+    device_add(&amd_flash_29f002nbt_device);
+    device_add(&d983_asic_device);
+	
+	if (gfxcard[0] == VID_INTERNAL)
+        device_add(machine_get_vid_device(machine));
+	
+	if (sound_card_current[0] == SOUND_INTERNAL)
+        device_add(machine_get_snd_device(machine));
+ 
+    return ret;
+}
+
+
+int
+machine_at_d1000_init(const machine_t *model)
+{
+    int ret;
+
+    ret = bios_load_intel("roms/machines/d1000/1005DI0F.BIO",
+                          "roms/machines/d1000/1005DI0F.RCV",
+                          262144, 1);
+
+    if (bios_only || !ret)
+        return ret;
+
+    machine_at_common_init(model);
+
+    pci_init(PCI_CONFIG_TYPE_1);
+    pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 1, 2, 3, 4);
+	pci_register_slot(0x06, PCI_CARD_NORMAL,      3, 0, 0, 0); /* Slot 88 */
+	pci_register_slot(0x07, PCI_CARD_SOUTHBRIDGE, 0, 0, 0, 0); /* Slot 85 */
+	pci_register_slot(0x09, PCI_CARD_NORMAL,      2, 0, 0, 0); /* Slot 87 */
+	pci_register_slot(0x0B, PCI_CARD_NORMAL,      1, 2, 3, 4); /* Slot 01 */
+	pci_register_slot(0x0F, PCI_CARD_NORMAL,      2, 3, 4, 1); /* Slot 02 */
+	pci_register_slot(0x11, PCI_CARD_NORMAL,      3, 4, 1, 2); /* Slot 03 */
+	pci_register_slot(0x13, PCI_CARD_NORMAL,      4, 1, 2, 3); /* Slot 04 */
+
+    device_add(&i440fx_device);
+    device_add(&piix3_ioapic_device);
+    device_add_params(&pc87307_device, (void *) (PCX730X_AMI | PCX7307_PC87307));
+	device_add(&ioapic_device);
+	
+	if (sound_card_current[0] == SOUND_INTERNAL)
+        device_add(&cs4236b_onboard_device);
+
+    device_add(&intel_flash_bxt_ami_device);
+
+    return ret;
+}
+
+int
 machine_at_lgibmx61_init(const machine_t *model)
 {
     int ret;
@@ -668,7 +1393,6 @@ machine_at_lgibmx61_init(const machine_t *model)
     pci_register_slot(0x0D, PCI_CARD_NORMAL,      2, 3, 4, 1);
     pci_register_slot(0x0E, PCI_CARD_NORMAL,      3, 4, 1, 2);
     pci_register_slot(0x0F, PCI_CARD_NORMAL,      4, 1, 2, 3);
-
     device_add(&i440fx_device);
     device_add(&piix3_device);
     device_add_params(machine_get_kbc_device(machine), (void *) model->kbc_params);
@@ -698,7 +1422,6 @@ machine_at_m6mi_init(const machine_t *model)
     pci_register_slot(0x11, PCI_CARD_NORMAL,      2, 3, 4, 1);
     pci_register_slot(0x10, PCI_CARD_NORMAL,      3, 4, 1, 2);
     pci_register_slot(0x0F, PCI_CARD_NORMAL,      4, 1, 2, 3);
-
     device_add(&i440fx_device);
     device_add(&piix3_device);
     device_add_params(&fdc37c93x_device, (void *) (FDC37XXX5 | FDC37C93X_NORMAL));
@@ -727,7 +1450,6 @@ machine_at_mb600n_init(const machine_t *model)
     pci_register_slot(0x12, PCI_CARD_NORMAL,      2, 3, 4, 1);
     pci_register_slot(0x13, PCI_CARD_NORMAL,      3, 4, 1, 2);
     pci_register_slot(0x14, PCI_CARD_NORMAL,      4, 1, 2, 3);
-
     device_add(&i440fx_device);
     device_add(&piix3_device);
     device_add_params(machine_get_kbc_device(machine), (void *) model->kbc_params);

@@ -229,6 +229,7 @@ typedef struct neat_t {
     uint8_t       regs[128];           /* all the CS8221 registers */
     uint8_t       indx;                /* programmed index into registers */
     uint8_t       sx;
+    uint8_t       nokia;               /* Nokia MikroMikko: ALTRST resets the CPU directly */
 
     uint16_t      ems_base;            /* configured base address */
     uint32_t      ems_frame;           /* configured frame address */
@@ -726,8 +727,14 @@ neat_write(uint16_t port, uint8_t val, void *priv)
                 case REG_RA0:
                     val &= mask;
                     *reg = (*reg & ~mask) | val | (RA0_REV_ID << RA0_REV_SH);
-                    if ((xval & 0x20) && (val & 0x20))
-                        outb(0x64, 0xfe);
+                    if ((xval & 0x20) && (val & 0x20)) {
+                        if (dev->nokia) {
+                            /* Nokia BIOS waits for a real CPU reset here. */
+                            softresetx86();
+                            cpu_set_edx();
+                        } else
+                            outb(0x64, 0xfe);
+                    }
 #if defined(ENABLE_NEAT_LOG) && (ENABLE_NEAT_LOG == 2)
                     neat_log("NEAT: RA0=%02x(%02x)\n", val, *reg);
 #endif
@@ -1018,7 +1025,8 @@ neat_init(UNUSED(const device_t *info))
     /* Create an instance. */
     dev = (neat_t *) calloc(1, sizeof(neat_t));
 
-    dev->sx = info->local;
+    dev->sx    = info->local & 1;
+    dev->nokia = !!(info->local & 2);
 
     if (mem_size > 1024) {
         mem_mapping_set_handler(&ram_high_mapping, neat_read_ram, neat_read_ramw, NULL,
@@ -1255,6 +1263,21 @@ const device_t neat_sx_device = {
     .internal_name = "neat_sx",
     .flags         = 0,
     .local         = 1,
+    .init          = neat_init,
+    .close         = neat_close,
+    .reset         = NULL,
+    .available     = NULL,
+    .speed_changed = NULL,
+    .force_redraw  = NULL,
+    .config        = NULL
+};
+
+/* Same as neat_device, but ALTRST resets the CPU directly (Nokia MikroMikko 3TT). */
+const device_t neat_nokia_device = {
+    .name          = "C&T CS8221 (NEAT) (Nokia)",
+    .internal_name = "neat_nokia",
+    .flags         = 0,
+    .local         = 2,
     .init          = neat_init,
     .close         = neat_close,
     .reset         = NULL,

@@ -226,7 +226,7 @@ static uint64_t opcode_timings_p6[256] = {
         INVALID,                                        INVALID,                                        INVALID,                                        INVALID,
         INVALID,                                        INVALID,                                        INVALID,                                        INVALID,
 /*      LOOPNE                                          LOOPE                                           LOOP                                            JCXZ*/
-/*e0*/  PAIR_NP | CYCLES(7),                            PAIR_NP | CYCLES(7),                            PAIR_NP | CYCLES(5),                            PAIR_NP | CYCLES(5),
+/*e0*/  PAIR_NP | CYCLES(7),                            PAIR_NP | CYCLES(7),                            PAIR_NP | CYCLES(7),                            PAIR_NP | CYCLES(5),
 /*      IN AL                                           IN AX                                           OUT_AL                                          OUT_AX*/
         PAIR_NP | CYCLES(7),                            PAIR_NP | CYCLES(7),                            PAIR_NP | CYCLES(12),                           PAIR_NP | CYCLES(12),
 /*      CALL                                            JMP                                             JMP                                             JMP*/
@@ -364,7 +364,7 @@ static uint64_t opcode_timings_p6_mod3[256] = {
         INVALID,                                        INVALID,                                        INVALID,                                        INVALID,
 
 /*      LOOPNE                                          LOOPE                                           LOOP                                            JCXZ*/
-/*e0*/  PAIR_NP | CYCLES(7),                            PAIR_NP | CYCLES(7),                            PAIR_NP | CYCLES(5),                            PAIR_NP | CYCLES(5),
+/*e0*/  PAIR_NP | CYCLES(7),                            PAIR_NP | CYCLES(7),                            PAIR_NP | CYCLES(7),                            PAIR_NP | CYCLES(5),
 /*      IN AL                                           IN AX                                           OUT_AL                                          OUT_AX*/
         PAIR_NP | CYCLES(7),                            PAIR_NP | CYCLES(7),                            PAIR_NP | CYCLES(12),                           PAIR_NP | CYCLES(12),
 /*      CALL                                            JMP                                             JMP                                             JMP*/

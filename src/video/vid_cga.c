@@ -1239,9 +1239,10 @@ cga_lightpen_init(UNUSED(const device_t *info))
 }
 
 void
-cga_lightpen_close(UNUSED(void* priv))
+cga_lightpen_close(void* priv)
 {
     cga_lightpen_enabled = false;
+    (void)priv;
 }
 
 

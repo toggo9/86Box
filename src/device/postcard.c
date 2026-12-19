@@ -235,7 +235,8 @@ postcard_init(UNUSED(const device_t *info))
     } else if (machine_has_bus(machine, MACHINE_BUS_MCA))
         postcard_port = 0x680; /* MCA machines */
     else if (strstr(machines[machine].name, " PS/2 ") ||
-             strstr(machine_getname(machine), " PS/1 "))
+             strstr(machine_getname(machine), " PS/1 ") ||
+			 (machines[machine].init == machine_at_ibmaptiva486c2_init))
         postcard_port = is286 ? 0x190 : 0x90; /* ISA PS/2 machines */
     else if (strstr(machines[machine].name, " IBM XT "))
         postcard_port = 0x60; /* IBM XT */
@@ -249,12 +250,33 @@ postcard_init(UNUSED(const device_t *info))
         postcard_ports_num = 3; /* IBM PCjr error ports 11h and 12h */
     } else if (strstr(machines[machine].name, " Compaq ") && 
                !strstr(machines[machine].name, " Presario ") &&
+			   !strstr(machines[machine].name, " ProLinea ") &&
                !strstr(machines[machine].name, " ProSignia "))
         postcard_port = 0x84; /* ISA Compaq machines */
+	else if ((machines[machine].init == machine_at_pres4834_init) || (machines[machine].init == machine_at_pres5600s_init) || 
+	         (machines[machine].init == machine_at_pres486x_init) || (machines[machine].init == machine_at_pres5600_init) || 
+			 (machines[machine].init == machine_at_prolinea386sx_init) || (machines[machine].init == machine_at_prolineamt_init) || 
+			 (machines[machine].init == machine_at_prolinea466_init) || (machines[machine].init == machine_at_pres425_init) || 
+			 (machines[machine].init == machine_at_presario900586_init) || (machines[machine].init == machine_at_prescdspent_init) || 
+			 (machines[machine].init == machine_at_prolinea5xxxe_init) || (machines[machine].init == machine_at_presario8700_init) || 
+			 (machines[machine].init == machine_at_md45600_init) || (machines[machine].init == machine_at_presario4760_init) || 
+			 (machines[machine].init == machine_at_pres48xx_init) || (machines[machine].init == machine_at_typhoon10_init) || 
+			 (machines[machine].init == machine_at_prosignia310_init) || (machines[machine].init == machine_at_prosignia720_init) || 
+			 (machines[machine].init == machine_at_pwaavnv_init) || (machines[machine].init == machine_at_pres486_init) ||
+			 (machines[machine].init == machine_at_prolinea425s_init) || (machines[machine].init == machine_at_prolinea450_init) ||
+			 (machines[machine].init == machine_at_pres5500_9500_init) || (machines[machine].init == machine_at_pres9200_9600_init))
+        postcard_port = 0x84; /* Compaq Presario/ProLinea w/ CompaqBIOS */	
     else if (strstr(machines[machine].name, "Olivetti"))
         postcard_port = 0x378; /* Olivetti machines */
-    else if (machines[machine].init == machine_at_isa486c_init)
+    else if ((machines[machine].init == machine_at_isa486c_init) || (machines[machine].init == machine_at_asus386_3364k_init))
         postcard_port = 0x5080; /* ASUS ISA-486C */
+	else if ((machines[machine].init == machine_at_mk386_init) || (machines[machine].init == machine_at_m40_init) || 
+	         (machines[machine].init == machine_at_cx486_init) || (machines[machine].init == machine_at_ws286_init) || 
+			 (machines[machine].init == machine_at_m215_init) || (machines[machine].init == machine_at_ac41224_init) ||
+			 (machines[machine].init == machine_at_ergoproviper_init) || (machines[machine].init == machine_at_ergoproe240_init))
+        postcard_port = 0x378; /* Nokia/ICL machines */
+	else if ((machines[machine].init == machine_at_kat286_init))
+		postcard_port = 0x84;
     else
         postcard_port = 0x80; /* AT and clone machines */
     if (postcard_pc98_mode)
@@ -270,9 +292,14 @@ postcard_init(UNUSED(const device_t *info))
 
     postcard_dell_mode = strstr(machines[machine].name, " Dell ") &&
                          (machine_get_chipset(machine) >= MACHINE_CHIPSET_INTEL_430FX);
-    if (postcard_dell_mode)
-        io_sethandler(is486 ? 0x00e0 : 0x00e4, 0x0001,
-                      NULL, NULL, NULL, NULL, NULL, postcard_writel, NULL);
+    if (postcard_dell_mode) {
+        if (machines[machine].init == machine_at_dim486_init)
+            io_sethandler(0x00e4, 0x0001,
+                          NULL, NULL, NULL, NULL, NULL, postcard_writel, NULL);
+        else
+            io_sethandler(is486 ? 0x00e0 : 0x00e4, 0x0001,
+                          NULL, NULL, NULL, NULL, NULL, postcard_writel, NULL);
+    }
 
     return postcard_write;
 }

@@ -62,7 +62,7 @@ enum {
     VIDEO_AGP
 };
 
-typedef enum video_font_format_e
+typedef enum video_font_format_e 
 {
     FONT_FORMAT_MDA = 0,
     FONT_FORMAT_PC200 = 1,
@@ -406,6 +406,8 @@ extern const device_t mach32_vlb_device;
 extern const device_t mach32_eisa_device;
 extern const device_t mach32_mca_device;
 extern const device_t mach32_pci_device;
+extern const device_t mach32_onboard_isa_device;
+extern const device_t mach32_onboard_vlb_device;
 extern const device_t mach32_onboard_pci_device;
 
 /* IBM PS/55 Display Adapter */
@@ -424,24 +426,26 @@ extern const device_t mach64gx_pci_onboard_device;
 extern const device_t mach64ct_device;
 extern const device_t mach64ct_onboard_device;
 extern const device_t mach64vt_device;
+extern const device_t mach64vt_onboard_device;
 extern const device_t mach64vt2_device;
+extern const device_t mach64vt2_onboard_device;
+extern const device_t mach64vt3_onboard_device;
 extern const device_t mach64gt_device;
 extern const device_t mach64gt_onboard_device;
 extern const device_t mach64rage2_device;
 extern const device_t mach64rage2_onboard_device;
 extern const device_t mach64gtb_device;
+extern const device_t mach64ragepro_device;
+extern const device_t mach64ragepro_pci_device;
+extern const device_t mach64ragepro_onboard_device;
 extern const device_t mach64gtb_onboard_device;
 extern const device_t mach64gtc_device;
 extern const device_t mach64gtc_agp_device;
 extern const device_t mach64gtc_agp_onboard_device;
-extern const device_t mach64ragepro_device;
-extern const device_t mach64ragepro_pci_device;
 extern const device_t mach64ragexl_pci_device;
 extern const device_t mach64ragelt_agp_device;
-extern const device_t mach64ragepro_onboard_device;
 extern const device_t mach64ragepro_v70ma_device;
 extern const device_t mach64ragepro_gd_onboard_device;
-extern const device_t mach64vt3_onboard_device;
 extern const device_t ati_rage128_pro_device;
 extern const device_t ati_xpert128_pci_device;
 extern const device_t ati_aiw128_pci_device;
@@ -469,6 +473,7 @@ extern const device_t chips_69000_onboard_device;
 extern const device_t chips_82c450_device;
 extern const device_t chips_82c451_device;
 extern const device_t chips_82c452_device;
+extern const device_t chips_69000_onboard_agp_device;
 extern const device_t chips_82c451_pc5086_device;
 extern const device_t chips_82c452_pc5286_device;
 
@@ -487,6 +492,7 @@ extern const device_t gd5426_isa_device;
 extern const device_t gd5426_vlb_device;
 extern const device_t gd5426_mca_device;
 extern const device_t gd5426_onboard_isa_device;
+extern const device_t gd5426_onboard_sni_device;
 extern const device_t gd5426_onboard_device;
 extern const device_t gd5428_isa_device;
 extern const device_t gd5428_vlb_device;
@@ -495,15 +501,18 @@ extern const device_t gd5428_vlb_onboard_pb450_device;
 extern const device_t gd5428_vlb_onboard_tandy_device;
 extern const device_t gd5428_mca_jp_device;
 extern const device_t gd5428_mca_us_device;
+extern const device_t gd5428_mca_device;
 extern const device_t gd5428_onboard_device;
 extern const device_t gd5428_onboard_vlb_device;
 extern const device_t gd5429_isa_device;
 extern const device_t gd5429_vlb_device;
+extern const device_t gd5429_vlb_onboard_device;
 extern const device_t gd5430_vlb_device;
 extern const device_t gd5430_onboard_vlb_device;
 extern const device_t gd5430_pci_device;
 extern const device_t gd5430_onboard_pci_device;
 extern const device_t gd5434_isa_device;
+extern const device_t gd5434_onboard_device;
 extern const device_t gd5434_onboard_pci_device;
 extern const device_t gd5434_vlb_device;
 extern const device_t gd5434_pci_device;
@@ -511,6 +520,7 @@ extern const device_t gd5436_pci_device;
 extern const device_t gd5436_onboard_pci_device;
 extern const device_t gd5436_onboard_pci_ics_device;
 extern const device_t gd5440_pci_device;
+extern const device_t gd5440_compaq_pci_device;
 extern const device_t gd5440_onboard_pci_device;
 enum {
     CL_CAPTURE_NONE,
@@ -520,7 +530,10 @@ enum {
 };
 
 extern const device_t gd5446_pci_device;
+extern const device_t gd5446_onboard_pci_device;
 extern const device_t gd5480_pci_device;
+
+extern const device_t qvision_onboard_device;
 
 /* IBM CGA */
 extern const device_t cga_device;
@@ -565,6 +578,7 @@ extern const device_t et4000w32i_isa_device;
 extern const device_t et4000w32i_vlb_device;
 extern const device_t et4000w32p_vlb_device;
 extern const device_t et4000w32p_pci_device;
+extern const device_t et4000w32p_onboard_device;
 
 /* MDSI Genius VHR */
 extern const device_t genius_device;
@@ -578,6 +592,7 @@ extern const device_t gb1024_device;
 /* Headland GC-2xx/HT-2xx */
 extern const device_t g2_gc205_device;
 extern const device_t v7_vga_1024i_device;
+extern const device_t hpvectra386n_ht208_device;
 extern const device_t v7_vram_2_ergo_device;
 extern const device_t radius_svga_multiview_mca_device;
 extern const device_t ht216_standalone_device;
@@ -594,9 +609,11 @@ extern const device_t mga_impression_plus_isa_device;
 extern const device_t mga_impression_plus_vlb_device;
 extern const device_t mga_impression_plus_pci_device;
 extern const device_t mystique_device;
+extern const device_t mystique_onboard_device;
 extern const device_t mystique_220_device;
 extern const device_t millennium_ii_device;
 extern const device_t millennium_ii_agp_device;
+extern const device_t productiva_g100_onboard_device;
 #ifdef USE_G100
 extern const device_t productiva_g100_device;
 #endif /* USE_G100 */
@@ -610,10 +627,23 @@ extern const device_t oti037_pbl300sx_device;
 extern const device_t oti067_device;
 extern const device_t oti067_acer386_device;
 extern const device_t oti067_ama932j_device;
+extern const device_t oti067_m300_device;
 extern const device_t oti077_acer100t_device;
 extern const device_t oti077_pb400_device;
 extern const device_t oti077_pcs44c_device;
 extern const device_t oti077_device;
+
+/* Nvidia */
+extern const device_t nv3_device_pci;
+extern const device_t nv3_device_agp;
+extern const device_t nv3t_device_pci;
+extern const device_t nv3t_device_agp;
+extern const device_t nv4_tnt_pci_device;
+extern const device_t nv4_tnt_agp_device;
+extern const device_t nv5_tnt2_pci_device;
+extern const device_t nv5_tnt2_agp_device;
+extern const device_t nv5_tnt2_ultra_pci_device;
+extern const device_t nv5_tnt2_ultra_agp_device;
 
 /* Paradise/WD (S)VGA */
 extern const device_t paradise_pvga1a_pc2086_device;
@@ -720,6 +750,10 @@ extern const device_t vga_device;
 extern const device_t ps1vga_device;
 extern const device_t ps1vga_mca_device;
 
+
+/* PowerVR PCX1/PCX2 */
+extern const device_t powervr_pcx_device;
+
 /* 3DFX Voodoo Graphics */
 extern const device_t voodoo_device;
 extern const device_t voodoo_banshee_pci_device;
@@ -736,7 +770,6 @@ extern const device_t velocity_100_agp_device;
 extern const device_t velocity_200_agp_device;
 
 /* PowerVR PCX1/PCX2 */
-extern const device_t powervr_pcx_device;
 
 /* Wyse 700 */
 extern const device_t wy700_device;

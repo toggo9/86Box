@@ -945,8 +945,9 @@ lpt_read(const uint16_t port, void *priv)
                 } else
                     ret = (lpt_get_ctrl_raw(dev) & 0x20) ? dev->in_dat : dev->dat;
             } else {
-                /* DTR */
-                ret = (lpt_get_ctrl_raw(dev) & 0x20) ? dev->in_dat : dev->dat;
+                /* DTR: Nur ein Anschluss mit Rueckrichtung (PS/2-/EPP-Modus) liest bei Bit 5 die
+                   Datenleitungen; ein reiner SPP-Anschluss gibt das Ausgangsregister zurueck. */
+                ret = ((dev->ext || dev->epp) && (lpt_get_ctrl_raw(dev) & 0x20)) ? dev->in_dat : dev->dat;
             }
             break;
 

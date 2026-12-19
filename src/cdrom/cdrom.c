@@ -64,10 +64,10 @@
 #include <86box/ui.h>
 #include <86box/media.h>
 
-#define RAW_SECTOR_SIZE                2352
+#define RAW_SECTOR_SIZE    2352
 
-#define MIN_SEEK                       2000
-#define MAX_SEEK                       333333
+#define MIN_SEEK           2000
+#define MAX_SEEK           333333
 
 #define DPM_LONG_SEEK       200
 #define DPM_LONG_SEEK_TURNS 4.0
@@ -156,10 +156,13 @@ static const struct {
     // clang-format off
     { &cdrom_interface_none_device  },
     { &hitachi_cdrom_isa_device     },
+    { &hitachi_cdrom_mca_device     },
     { &mke_cdrom_noncreative_device },
     { &mke_cdrom_device             },
     { &philips_cm153_device         },
     { &philips_cm250_device         },
+    { &philips_cm153_device         },
+    { &mitsumi_cdrom_device         },
     { &sony_cdu31a_device           },
     { &sony_creative_device         },
     { &teac_cdrom_device            },
@@ -497,8 +500,8 @@ read_data(cdrom_t *dev, const uint32_t lba, int check)
         dev->formed_mode2  = 0;
 
         if ((dev->ops != NULL) && (dev->ops->read_sector != NULL))
-            ret = dev->ops->read_sector(dev->local,
-                                        dev->raw_buffer[dev->cur_buf ^ 1], lba);
+        ret = dev->ops->read_sector(dev->local,
+                                    dev->raw_buffer[dev->cur_buf ^ 1], lba);
         else
             ret = 0;
 
@@ -506,7 +509,7 @@ read_data(cdrom_t *dev, const uint32_t lba, int check)
         dev->edc_missing = (ret == 2);
 
         if (!dev->edc_missing)
-            cdrom_check_for_formed_mode2(dev, dev->raw_buffer[dev->cur_buf ^ 1]);
+        cdrom_check_for_formed_mode2(dev, dev->raw_buffer[dev->cur_buf ^ 1]);
 
         if ((ret > 0) && check) {
             if (dev->mode2) {
@@ -1220,7 +1223,7 @@ cdrom_unload(cdrom_t *dev)
         dev->local = NULL;
     }
 
-    dev->ops         = NULL;
+    dev->ops = NULL;
     dev->blank_media = CD_BLANK_NOT;
     dev->media_type  = CDROM_MEDIA_CD_ROM;
     dev->dvd_ram     = 0;
@@ -1284,7 +1287,7 @@ cdrom_interface_reset(void)
         device_add(&mitsumi_cdrom_vis_device);
     /* If we have a valid controller, add its device. */
     else  if ((cdrom_interface_current > 0) &&
-             controllers[cdrom_interface_current].device)
+        controllers[cdrom_interface_current].device)
         device_add(controllers[cdrom_interface_current].device);
 
     /* Mitsumi drives no card took go to the parallel port BackPacks. */
@@ -3051,9 +3054,9 @@ cdrom_read_disc_info_toc(cdrom_t *dev, uint8_t *b,
                             e[0] = adr_ctl;
 
                             len += 10;
-                        }
-                    } else
-                        ret = 0;
+                            }
+                        } else
+                            ret = 0;
                 }
             } else {
                 b[0] = trti[0].ps;    /* Disc type. */
@@ -4064,8 +4067,8 @@ cdrom_update_status(cdrom_t *dev)
         if (rejected)
             dev->cd_status = CD_STATUS_DVD_REJECTED; /* reuse closest rejection */
         else
-            dev->cd_status = dev->ops->has_audio(dev->local) ? CD_STATUS_STOPPED :
-                                                               CD_STATUS_DATA_ONLY;
+        dev->cd_status      = dev->ops->has_audio(dev->local) ? CD_STATUS_STOPPED :
+                                                                CD_STATUS_DATA_ONLY;
     }
 
     if (!rejected)
@@ -4156,10 +4159,6 @@ cdrom_insert_blank(cdrom_t *dev, const char *fn, const int type)
             cdrom_insert(dev->id);
     }
 
-#ifndef IS_TEST
-    /* Not mounted through media.c, so it would go on with the set of the disc before. */
-    media_reset_series(MEDIA_CDROM, dev->id);
-#endif
     cdrom_media_changed(dev->id);
 
     return ret;
@@ -4272,8 +4271,8 @@ cdrom_load(cdrom_t *dev, const char *fn, const int skip_insert)
             dev->pd_slot = CDROM_PD_SLOT_CD;
 
         if ((dev->ops->is_empty != NULL) && dev->ops->is_empty(dev->local))
-            dev->cd_status = CD_STATUS_EMPTY;
-        else {
+            dev->cd_status      = CD_STATUS_EMPTY;
+            else {
             int media = dev->ops->is_dvd(dev->local);
             uint32_t capacity = dev->ops->get_last_block(dev->local);
             dev->cdrom_capacity = capacity;
@@ -4294,10 +4293,10 @@ cdrom_load(cdrom_t *dev, const char *fn, const int skip_insert)
                 dev->cd_status = rejected ? CD_STATUS_BLURAY_REJECTED : CD_STATUS_BLURAY;
             } else {
                 if (rejected)
-                    dev->cd_status = CD_STATUS_DVD_REJECTED;
+                dev->cd_status      = CD_STATUS_DVD_REJECTED;
                 else
-                    dev->cd_status = dev->ops->has_audio(dev->local) ? CD_STATUS_STOPPED :
-                                                                       CD_STATUS_DATA_ONLY;
+            dev->cd_status      = dev->ops->has_audio(dev->local) ? CD_STATUS_STOPPED :
+                                                                    CD_STATUS_DATA_ONLY;
             }
 
             if (!rejected)
@@ -4371,7 +4370,7 @@ cdrom_hard_reset(void)
                     break;
                 }
             }
-            if (!mitsumi_bus_enabled) {
+            if (!mitsumi_bus_enabled) {                
                 cdrom[0].priv        = NULL;
                 cdrom[0].ops         = NULL;
                 cdrom[0].local       = NULL;
@@ -4450,7 +4449,7 @@ cdrom_hard_reset(void)
                      */
                     if (dev->lpt_bridge == HDD_LPT_BPCK) {
                         scsi_cdrom_drive_reset(i);
-                        device_add_inst(&lpt_bpck_device, dev->res + 1);
+                    device_add_inst(&lpt_bpck_device, dev->res + 1);
                     } else {
                         device_add_inst(hdd_lpt_bridge_device(dev->lpt_bridge), dev->res + 1);
                         scsi_cdrom_drive_reset(i);
@@ -5063,8 +5062,8 @@ cdrom_writesector(cdrom_t *dev, const uint8_t *buffer, int sector, int write_typ
         memcpy(&(sector_buffer[cdrom_get_data_block_start_sao(data_block_type)]), buffer,
                MIN(block_size, 2352));
     else
-        memcpy(&(sector_buffer[cdrom_get_data_block_start(data_block_type)]), buffer,
-               MIN(block_size, 2352));
+    memcpy(&(sector_buffer[cdrom_get_data_block_start(data_block_type)]), buffer,
+           MIN(block_size, 2352));
 
     switch (data_block_type) {
         default:

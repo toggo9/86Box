@@ -80,6 +80,7 @@ cl54xx_log(const char *fmt, ...)
 #define BIOS_GD5422_BOCA_ISA_PATH_2     "roms/video/cirruslogic/boca_gd5428_1.30b_2.bin"
 #define BIOS_GD5426_DIAMOND_A1_ISA_PATH "roms/video/cirruslogic/diamond5426.vbi"
 #define BIOS_GD5426_MCA_PATH            "roms/video/cirruslogic/Reply.BIN"
+#define BIOS_GD5426_SNI_PATH            "roms/machines/d756/VBIOS.bin"
 #define BIOS_GD5428_DIAMOND_B1_VLB_PATH "roms/video/cirruslogic/Diamond SpeedStar PRO VLB v3.04.bin"
 #define BIOS_GD5428_ISA_PATH            "roms/video/cirruslogic/5428.bin"
 #define BIOS_GD5428_MCA_JP_PATH         "roms/video/cirruslogic/84G7129.BIN"
@@ -3811,20 +3812,6 @@ gd54xx_aperture2_enabled(gd54xx_t *gd54xx)
     return 1;
 }
 
-static int
-gd54xx_linear_is_mmio(const gd54xx_t *gd54xx, uint32_t addr)
-{
-    const svga_t *svga = &gd54xx->svga;
-
-    /* With SR17[6] set, the 256-byte MMIO window sits at the top of the
-       linear aperture (offset 3FFF00h-3FFFFFh in a 4 MB aperture), not at the
-       end of installed VRAM. */
-    return ((svga->seqregs[0x17] & CIRRUS_MMIO_ENABLE) &&
-            (svga->seqregs[0x17] & CIRRUS_MMIO_USE_PCIADDR) &&
-            (gd54xx->linear_mask >= 0xff) &&
-            (addr >= (gd54xx->linear_mask - 0xff)));
-}
-
 static uint8_t
 gd54xx_readb_linear(uint32_t addr, void *priv)
 {
@@ -3838,8 +3825,11 @@ gd54xx_readb_linear(uint32_t addr, void *priv)
     if (!(svga->seqregs[0x07] & CIRRUS_SR7_BPP_SVGA))
         return svga_read_linear(addr, svga);
 
-    if (gd54xx_linear_is_mmio(gd54xx, addr))
-        return gd543x_mmio_read(addr & 0x000000ff, gd54xx);
+    if ((addr >= (svga->vram_max - 256)) && (addr < svga->vram_max)) {
+        if ((svga->seqregs[0x17] & CIRRUS_MMIO_ENABLE) &&
+            (svga->seqregs[0x17] & CIRRUS_MMIO_USE_PCIADDR))
+            return gd543x_mmio_read(addr & 0x000000ff, gd54xx);
+    }
 
     /*
        Do mem sys dest reads here if the blitter is neither paused,
@@ -3883,9 +3873,11 @@ gd54xx_readw_linear(uint32_t addr, void *priv)
     if (!(svga->seqregs[0x07] & CIRRUS_SR7_BPP_SVGA))
         return svga_readw_linear(addr, svga);
 
-    if (gd54xx_linear_is_mmio(gd54xx, addr)) {
-        temp = gd543x_mmio_readw(addr & 0x000000ff, gd54xx);
-        return temp;
+    if ((addr >= (svga->vram_max - 256)) && (addr < svga->vram_max)) {
+        if ((svga->seqregs[0x17] & CIRRUS_MMIO_ENABLE) && (svga->seqregs[0x17] & CIRRUS_MMIO_USE_PCIADDR)) {
+            temp = gd543x_mmio_readw(addr & 0x000000ff, gd54xx);
+            return temp;
+        }
     }
 
     /*
@@ -3930,9 +3922,11 @@ gd54xx_readl_linear(uint32_t addr, void *priv)
     if (!(svga->seqregs[0x07] & CIRRUS_SR7_BPP_SVGA))
         return svga_readl_linear(addr, svga);
 
-    if (gd54xx_linear_is_mmio(gd54xx, addr)) {
-        temp = gd543x_mmio_readl(addr & 0x000000ff, gd54xx);
-        return temp;
+    if ((addr >= (svga->vram_max - 256)) && (addr < svga->vram_max)) {
+        if ((svga->seqregs[0x17] & CIRRUS_MMIO_ENABLE) && (svga->seqregs[0x17] & CIRRUS_MMIO_USE_PCIADDR)) {
+            temp = gd543x_mmio_readl(addr & 0x000000ff, gd54xx);
+            return temp;
+        }
     }
 
     /*
@@ -4095,9 +4089,12 @@ gd54xx_writeb_linear(uint32_t addr, uint8_t val, void *priv)
 
     addr &= gd54xx->linear_mask; /* the aperture's own width: 4 MB, or 1-2 MB on ISA */
 
-    if (gd54xx_linear_is_mmio(gd54xx, addr)) {
-        gd543x_mmio_write(addr & 0x000000ff, val, gd54xx);
-        return;
+    if ((addr >= (svga->vram_max - 256)) && (addr < svga->vram_max)) {
+        if ((svga->seqregs[0x17] & CIRRUS_MMIO_ENABLE) &&
+            (svga->seqregs[0x17] & CIRRUS_MMIO_USE_PCIADDR)) {
+            gd543x_mmio_write(addr & 0x000000ff, val, gd54xx);
+            return;
+        }
     }
 
     /*
@@ -4147,9 +4144,12 @@ gd54xx_writew_linear(uint32_t addr, uint16_t val, void *priv)
 
     addr &= gd54xx->linear_mask; /* the aperture's own width: 4 MB, or 1-2 MB on ISA */
 
-    if (gd54xx_linear_is_mmio(gd54xx, addr)) {
-        gd543x_mmio_writew(addr & 0x000000ff, val, gd54xx);
-        return;
+    if ((addr >= (svga->vram_max - 256)) && (addr < svga->vram_max)) {
+        if ((svga->seqregs[0x17] & CIRRUS_MMIO_ENABLE) &&
+            (svga->seqregs[0x17] & CIRRUS_MMIO_USE_PCIADDR)) {
+            gd543x_mmio_writew(addr & 0x000000ff, val, gd54xx);
+            return;
+        }
     }
 
     /*
@@ -4223,9 +4223,12 @@ gd54xx_writel_linear(uint32_t addr, uint32_t val, void *priv)
 
     addr &= gd54xx->linear_mask; /* the aperture's own width: 4 MB, or 1-2 MB on ISA */
 
-    if (gd54xx_linear_is_mmio(gd54xx, addr)) {
-        gd543x_mmio_writel(addr & 0x000000ff, val, gd54xx);
-        return;
+    if ((addr >= (svga->vram_max - 256)) && (addr < svga->vram_max)) {
+        if ((svga->seqregs[0x17] & CIRRUS_MMIO_ENABLE) &&
+            (svga->seqregs[0x17] & CIRRUS_MMIO_USE_PCIADDR)) {
+            gd543x_mmio_writel(addr & 0x000000ff, val, gd54xx);
+            return;
+        }
     }
 
     /*
@@ -6495,6 +6498,9 @@ gd54xx_init(const device_t *info)
                         romfn = BIOS_GD5428_PATH;
                     else if (gd54xx->mca)
                         romfn = BIOS_GD5426_MCA_PATH;
+					else if (machines[machine].init == machine_at_d756_init &&
+					!strcmp(info->internal_name, "cl_gd5426_onboard_sni"))
+                    romfn = BIOS_GD5426_SNI_PATH;
                     else
                         romfn = BIOS_GD5428_ISA_PATH;
                 }
@@ -6579,7 +6585,11 @@ gd54xx_init(const device_t *info)
             break;
 
         case CIRRUS_ID_CLGD5446:
-            if (local & 0x100)
+            if (local & 0x200) {
+                /* On-board: the video BIOS comes with the system BIOS. */
+                romfn            = NULL;
+                gd54xx->has_bios = 0;
+            } else if (local & 0x100)
                 romfn = BIOS_GD5446_STB_PATH;
             else
                 romfn = BIOS_GD5446_PATH;
@@ -8409,6 +8419,20 @@ const device_t gd5426_onboard_isa_device = {
     .config        = gd542x_config
 };
 
+const device_t gd5426_onboard_sni_device = {
+    .name          = "Cirrus Logic GD5426 (ISA) (SNI)",
+    .internal_name = "cl_gd5426_onboard_sni",
+    .flags         = DEVICE_ISA16,
+    .local         = CIRRUS_ID_CLGD5426,
+    .init          = gd54xx_init,
+    .close         = gd54xx_close,
+    .reset         = gd54xx_reset,
+    .available     = gd5428_isa_available,
+    .speed_changed = gd54xx_speed_changed,
+    .force_redraw  = gd54xx_force_redraw,
+    .config        = gd542x_config
+};
+
 const device_t gd5426_onboard_device = {
     .name          = "Cirrus Logic GD5426 (VLB) (On-Board)",
     .internal_name = "cl_gd5426_onboard",
@@ -8908,6 +8932,21 @@ const device_t gd5440_pci_device = {
     .force_redraw  = gd54xx_force_redraw,
     .config        = gd543x_2mb_config
 };
+
+const device_t gd5446_onboard_pci_device = {
+    .name          = "Cirrus Logic GD5446 (PCI) (On-Board)",
+    .internal_name = "cl_gd5446_onboard_pci",
+    .flags         = DEVICE_PCI,
+    .local         = CIRRUS_ID_CLGD5446 | 0x200,
+    .init          = gd54xx_init,
+    .close         = gd54xx_close,
+    .reset         = gd54xx_reset,
+    .available     = NULL,
+    .speed_changed = gd54xx_speed_changed,
+    .force_redraw  = gd54xx_force_redraw,
+    .config        = gd5446_pci_config
+};
+
 
 const device_t gd5446_pci_device = {
     .name          = "Cirrus Logic GD5446 (PCI)",

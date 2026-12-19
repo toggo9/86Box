@@ -217,6 +217,7 @@ int cpu_dram_line_fill; /* CPU cycles a 32-byte cache-line fill from DRAM takes 
                            leadoff, set by chipsets that implement a DRAM burst timing
                            register; charged by the REP LODS loops per line read. */
 int cpu_cache_int_enabled;
+void (*cpu_cache_hook)(int event);
 int cpu_cache_ext_enabled;
 int cpu_old_paging;
 int cpu_isa_speed;
@@ -362,6 +363,19 @@ cyrix_t cyrix;
 cpu_family_t *cpu_f;
 CPU          *cpu_s;
 
+/*
+ * Optional runtime CPU-clock override supplied by a machine or chipset.
+ *
+ * cpu_s->rspeed remains the user's configured processor speed and therefore
+ * continues to define CPU identity, bus/memory timing selection and UI state.
+ * This separate value changes only the rate used by the execution scheduler
+ * and the PIT clock update path.  Zero means "use cpu_s->rspeed".
+ *
+ * The separation is required by boards such as the HP D2360, whose CS8233 can
+ * temporarily slow the installed 386DX/25 without selecting a different CPU.
+ */
+static uint32_t cpu_effective_speed_override = 0;
+
 uint8_t do_translate  = 0;
 uint8_t do_translate2 = 0;
 
@@ -411,6 +425,43 @@ int
 cpu_has_feature(int feature)
 {
     return cpu_features & feature;
+}
+
+/*
+ * Return the clock rate that currently drives CPU execution and PIT-derived
+ * timing.  Callers that need the configured processor identity must continue
+ * to use cpu_s->rspeed instead.
+ */
+uint32_t
+cpu_get_effective_speed(void)
+{
+    if (cpu_s == NULL)
+        return 0;
+
+    return cpu_effective_speed_override
+               ? cpu_effective_speed_override
+               : cpu_s->rspeed;
+}
+
+/*
+ * Set or clear the machine/chipset-owned effective clock override.
+ *
+ * Passing zero restores the configured speed.  Passing cpu_s->rspeed is
+ * normalized to the same zero state, which prevents a stale explicit value
+ * from surviving a later CPU selection.  pc_speed_changed() updates the timer
+ * and scheduler users only when the effective rate has actually changed.
+ */
+void
+cpu_set_effective_speed(uint32_t speed)
+{
+    if ((cpu_s == NULL) || (speed == cpu_s->rspeed))
+        speed = 0;
+
+    if (cpu_effective_speed_override == speed)
+        return;
+
+    cpu_effective_speed_override = speed;
+    pc_speed_changed();
 }
 
 /* Speed of an XT-class CPU while it is slowed down. */
@@ -647,7 +698,7 @@ void
 cpu_set_edx(void)
 {
     if (!is386)
-        EDX = cpu_s->edx_reset;
+    EDX = cpu_s->edx_reset;
 }
 
 cpu_family_t *
@@ -712,12 +763,11 @@ cpu_is_eligible(const cpu_family_t *cpu_family, int cpu, int machine)
     }
 
     if (machine_s->init == machine_pc9801bx4_init) {
-        /* NEC's BX4/U2 has DX2-66; Intel DX4-100 is its documented ODP, and
-         * the 83 MHz Pentium OverDrive (P24T) matches its 33 MHz bus.
+        /* NEC's BX4/U2 has DX2-66; Intel DX4-100 is its documented ODP.
          * Do not expose other Socket 3 CPUs merely because their package fits. */
-        const int dx2          = (!strcmp(cpu_family->internal_name, "i486dx2") || !strcmp(cpu_family->internal_name, "i486dx2_slenh")) && cpu_s->rspeed == 66666666 && cpu_s->multi == 2.0;
-        const int dx4          = !strcmp(cpu_family->internal_name, "idx4") && cpu_s->rspeed == 100000000 && cpu_s->multi == 3.0;
-        const int pentium_p24t = !strcmp(cpu_family->internal_name, "pentium_p24t") && (cpu_s->rspeed == 62500000 || cpu_s->rspeed == 83333333) && cpu_s->multi == 2.5;
+        const int dx2 = (!strcmp(cpu_family->internal_name, "i486dx2") || !strcmp(cpu_family->internal_name, "i486dx2_slenh")) && cpu_s->rspeed == 66666666 && cpu_s->multi == 2.0;
+        const int dx4 = !strcmp(cpu_family->internal_name, "idx4") && cpu_s->rspeed == 100000000 && cpu_s->multi == 3.0;
+        const int pentium_p24t = !strcmp(cpu_family->internal_name, "pentium_p24t") && cpu_s->rspeed == 62500000 && cpu_s->multi == 2.5;
         if (!(dx2 || dx4 || pentium_p24t))
             return 0;
     }
@@ -927,7 +977,7 @@ cpu_set(void)
     is_am486    = (cpu_s->cpu_type == CPU_ENH_Am486DX);
     is_am486dxl = (cpu_s->cpu_type == CPU_Am486DXL);
 
-    is6117  = !strcmp(cpu_f->manufacturer, "ALi");
+    is6117 = !strcmp(cpu_f->manufacturer, "ALi");
     is386ex = (cpu_f->package == CPU_PKG_386EX);
 
     /* Far RET tests the return EIP against the new CS limit (#GP(0)) only on
@@ -1353,9 +1403,9 @@ cpu_set(void)
     if (cpu_s->rspeed <= 8000000)
         cpu_rom_prefetch_cycles = cpu_mem_prefetch_cycles;
     else if (is586)
-        cpu_rom_prefetch_cycles = (int) (6.0 * ((double) cpu_s->rspeed / (double) cpu_isa_speed));
+        cpu_rom_prefetch_cycles =  (int) (6.0 * ((double) cpu_s->rspeed / (double) cpu_isa_speed));
     else
-        cpu_rom_prefetch_cycles = (int) (8.0 * ((double) cpu_s->rspeed / (double) cpu_isa_speed));
+        cpu_rom_prefetch_cycles =  (int) (8.0 * ((double) cpu_s->rspeed / (double) cpu_isa_speed));
 
     /* MCA PS/2 boards copy the BIOS ROM to RAM after POST and disable the
        ROM (PS/2 Model 70 Technical Reference, May 1988, p. 39 of the PDF),
@@ -1366,8 +1416,6 @@ cpu_set(void)
     if ((machines[machine].init == machine_xt_ibm5550_init) ||
         (machines[machine].init == machine_xt_ibm5535_init))
         io_delay = 8;
-    else if (machines[machine].init == machine_xt_ibm5550m_init)
-        io_delay = 2;
     else if (is286) {
         io_delay = cpu_rom_prefetch_cycles;
         io_delay_multi = 1;
@@ -2755,6 +2803,8 @@ cpu_is_p5(void)
 void
 cpu_close(void)
 {
+    /* A machine-owned override must never leak into the next CPU. */
+    cpu_effective_speed_override = 0;
     cpu_inited = 0;
     cpu_lapic_reset_all();
     /* Drop callbacks on teardown so LAPIC does not retain stale CPU hooks. */
@@ -2774,16 +2824,14 @@ cpu_set_isa_speed(int speed)
     if (cpu_s->rspeed <= 8000000)
         cpu_rom_prefetch_cycles = cpu_mem_prefetch_cycles;
     else if (is586)
-        cpu_rom_prefetch_cycles = (int) (6.0 * ((double) cpu_s->rspeed / (double) cpu_isa_speed));
+        cpu_rom_prefetch_cycles =  (int) (6.0 * ((double) cpu_s->rspeed / (double) cpu_isa_speed));
     else
-        cpu_rom_prefetch_cycles = (int) (8.0 * ((double) cpu_s->rspeed / (double) cpu_isa_speed));
+        cpu_rom_prefetch_cycles =  (int) (8.0 * ((double) cpu_s->rspeed / (double) cpu_isa_speed));
 
     io_delay_multi = 0;
     if ((machines[machine].init == machine_xt_ibm5550_init) ||
         (machines[machine].init == machine_xt_ibm5535_init))
         io_delay = 8;
-    else if (machines[machine].init == machine_xt_ibm5550m_init)
-        io_delay = 2;
     else if (is286) {
         io_delay = cpu_rom_prefetch_cycles;
         io_delay_multi = 1;
@@ -3385,13 +3433,13 @@ cpu_CPUID(void)
             switch (EAX) {
                 case 0x00000000:
                     EAX = 0x00000002;
-                    EBX = 0x69727943; /* CyrixInstead */
-                    EDX = 0x736e4978;
-                    ECX = 0x64616574;
+                EBX = 0x69727943; /* CyrixInstead */
+                EDX = 0x736e4978;
+                ECX = 0x64616574;
                     break;
                 case 0x00000001:
-                    EAX = CPUID;
-                    EBX = ECX = 0;
+                EAX = CPUID;
+                EBX = ECX = 0;
                     EDX       = CPUID_FPU | CPUID_TSC | CPUID_MSR | CPUID_CMPXCHG8B | CPUID_CMOV | CPUID_MMX;
                     break;
                 case 0x00000002:
@@ -3420,7 +3468,7 @@ cpu_CPUID(void)
                     ECX       = 0x00000080;
                     break;
                 default:
-                    EAX = EBX = ECX = EDX = 0;
+                EAX = EBX = ECX = EDX = 0;
                     break;
             }
             break;
@@ -3455,7 +3503,8 @@ cpu_CPUID(void)
                    Return anything non-zero in bits 32-63 of the BIOS signature MSR
                    to indicate there has been an update.
                  */
-                msr.bbl_cr_dx[3] = 0xffffffff00000000ULL;
+                if (msr.bios_updt == 0)
+                    msr.bbl_cr_dx[3] = 0xffffffff00000000ULL;
             } else if (EAX == 2) {
                 EAX = 0x03020101; /* Instruction TLB: 4 KB pages, 4-way set associative, 32 entries
                                      Instruction TLB: 4 MB pages, fully associative, 2 entries
@@ -3485,7 +3534,8 @@ cpu_CPUID(void)
                    Return anything non-zero in bits 32-63 of the BIOS signature MSR
                    to indicate there has been an update.
                  */
-                msr.bbl_cr_dx[3] = 0xffffffff00000000ULL;
+                if (msr.bios_updt == 0)
+                    msr.bbl_cr_dx[3] = 0xffffffff00000000ULL;
             } else if (EAX == 2) {
                 EAX = 0x03020101; /* Instruction TLB: 4 KB pages, 4-way set associative, 32 entries
                                      Instruction TLB: 4 MB pages, fully associative, 2 entries
@@ -3515,7 +3565,8 @@ cpu_CPUID(void)
                    Return anything non-zero in bits 32-63 of the BIOS signature MSR
                    to indicate there has been an update.
                  */
-                msr.bbl_cr_dx[3] = 0xffffffff00000000ULL;
+                if (msr.bios_updt == 0)
+                    msr.bbl_cr_dx[3] = 0xffffffff00000000ULL;
             } else if (EAX == 2) {
                 EAX = 0x03020101; /* Instruction TLB: 4 KB pages, 4-way set associative, 32 entries
                                      Instruction TLB: 4 MB pages, fully associative, 2 entries
@@ -4330,7 +4381,9 @@ pentium_invalid_rdmsr:
                     /* Bits 1-4, 6, 7 and 26 read back what was written */
                     EAX = (0xc4000000 & ~0x040000de) | msr.ebl_cr_poweron;
                     EDX = 0;
-                    if (cpu_dmulti == 2.5)
+					if ((cpu_dmulti < 3.0) && (machines[machine].init == machine_at_pc300gl_ex_init))
+                        EAX |= (1 << 22);
+                    else if (cpu_dmulti == 2.5)
                         EAX |= ((0 << 25) | (1 << 24) | (1 << 23) | (1 << 22));
                     else if (cpu_dmulti == 3)
                         EAX |= ((0 << 25) | (0 << 24) | (0 << 23) | (1 << 22));
@@ -4805,7 +4858,7 @@ cpu_WRMSR(void)
                         msr.mtrr_physmask[(ECX - 0x200) >> 1] = EAX | ((uint64_t) EDX << 32);
                     else
                         msr.mtrr_physbase[(ECX - 0x200) >> 1] = EAX | ((uint64_t) EDX << 32);
-                    cpu_car_update();
+					cpu_car_update();
                     break;
                 /* MTRRfix64K_00000 */
                 case 0x250:
@@ -4826,7 +4879,7 @@ cpu_WRMSR(void)
                 /* MTRRdefType */
                 case 0x2ff:
                     msr.mtrr_deftype = EAX | ((uint64_t) EDX << 32);
-                    cpu_car_update();
+					cpu_car_update();
                     break;
             }
             break;
@@ -5211,6 +5264,19 @@ pentium_invalid_wrmsr:
                 /* BIOS_UPDT_TRIG - BIOS Update Trigger */
                 case 0x79:
                     msr.bios_updt = EAX | ((uint64_t) EDX << 32);
+                    {
+                        /* Microcode-Update: Revision wie auf echter CPU melden. */
+                        const uint32_t ptr = EAX;
+                        uint32_t       rev;
+
+                        if ((mem_readl_phys(ptr - 48) == 1) && (mem_readl_phys(ptr - 28) == 1))
+                            rev = mem_readl_phys(ptr - 44);
+                        else
+                            rev = mem_readb_phys(ptr - 2);
+                        if (rev == 0)
+                            rev = 0xffffffff;
+                        msr.bbl_cr_dx[3] = ((uint64_t) rev) << 32;
+                    }
                     break;
                 /* BBL_CR_D0 ... BBL_CR_D3 - Chunk 0..3 Data Register
                    8Bh: BIOS_SIGN - BIOS Update Signature */
@@ -5245,6 +5311,19 @@ pentium_invalid_wrmsr:
                 /* BBL_CR_TRIG - L2 Cache Trigger Register */
                 case 0x11a:
                     msr.bbl_cr_trig = EAX | ((uint64_t) EDX << 32);
+                    /* Minimal L2 cache data access for firmware self-tests
+                       (Fujitsu-ICL ErgoPro x364): command 0x1C writes the four
+                       data registers (0x88-0x8B) into the line addressed by
+                       BBL_CR_ADDR, 0x0E reads it back. */
+                    {
+                        static uint64_t l2_lines[16384][4];
+                        uint32_t        l2_idx = (uint32_t) (msr.bbl_cr_addr >> 5) & 0x3fff;
+
+                        if ((msr.bbl_cr_ctl & 0x1f) == 0x1c)
+                            memcpy(l2_lines[l2_idx], msr.bbl_cr_dx, sizeof(msr.bbl_cr_dx));
+                        else if ((msr.bbl_cr_ctl & 0x1f) == 0x0e)
+                            memcpy(msr.bbl_cr_dx, l2_lines[l2_idx], sizeof(msr.bbl_cr_dx));
+                    }
                     break;
                 /* BBL_CR_BUSY - L2 Cache Busy Register */
                 case 0x11b:
@@ -5318,7 +5397,7 @@ pentium_invalid_wrmsr:
                             goto i686_invalid_wrmsr;
                         msr.mtrr_physbase[(p6_msr - 0x200) >> 1] = EAX | ((uint64_t) EDX << 32);
                     }
-                    cpu_car_update();
+					cpu_car_update();
                     break;
                 /* MTRRfix64K_00000 */
                 case 0x250:
@@ -5360,7 +5439,7 @@ pentium_invalid_wrmsr:
                     if ((EAX & ~0x00000cff) || EDX || !mtrr_type_valid(EAX & 0xff))
                         goto i686_invalid_wrmsr;
                     msr.mtrr_deftype = EAX | ((uint64_t) EDX << 32);
-                    cpu_car_update();
+					cpu_car_update();
                     break;
                 /* MC0_CTL - Machine Check 0 Control */
                 case 0x400:
@@ -5995,9 +6074,9 @@ cpu_tr_write(int reg, uint32_t val)
                            bits (9-7) read as 0, as above. */
                         _tr[4] = tr_cache_tag[set][ent];
                     else {
-                        for (int i = 0; i < 4; i++)
-                            valid |= ((tr_cache_tag[set][i] >> 10) & 1) << i;
-                        _tr[4] = tr_cache_tag[set][ent] | (valid << 3);
+                    for (int i = 0; i < 4; i++)
+                        valid |= ((tr_cache_tag[set][i] >> 10) & 1) << i;
+                    _tr[4] = tr_cache_tag[set][ent] | (valid << 3);
                     }
                     memcpy(tr_cache_read_buf, tr_cache_data[set][ent], sizeof(tr_cache_read_buf));
                     break;

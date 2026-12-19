@@ -3524,7 +3524,7 @@ vfio_init(void)
 
         p = realpath(sysfs_device, NULL);
         if (p) {
-            free(sysfs_device);
+        free(sysfs_device);
 
             /* Parse group ID. */
             if (sscanf(path_get_basename(p), "%d", &i) != 1) {

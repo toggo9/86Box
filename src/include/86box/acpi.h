@@ -47,6 +47,8 @@ extern "C" {
 #define SUS_RESET_CPU   (1 << 3)
 #define SUS_RESET_CACHE (1 << 4)
 #define SUS_RESET_PCI   (1 << 5)
+#define SUS_RESTART     (1 << 6)
+
 
 /* General-purpose event sources, as acpi_gpe_event() takes them. Each chip
    maps them onto its own status bits; one it lacks is ignored. */
@@ -263,6 +265,8 @@ extern void    acpi_set_mirq_is_level(acpi_t *dev, int mirq_is_level);
    PIIX4's LEGACY_USB_STS. */
 extern void    acpi_set_usb_sts_w1c(acpi_t *dev, int w1c);
 extern void    acpi_set_gpireg2_default(acpi_t *dev, uint8_t gpireg2_default);
+extern void *acpi_gpio_i2c;
+extern int   acpi_gpio_i2c_swap;
 extern void    acpi_set_nvr(acpi_t *dev, nvr_t *nvr);
 extern void    acpi_set_trap_update(acpi_t *dev, void (*update)(void *priv), void *priv);
 extern void    acpi_set_sci_hook(acpi_t *dev, void (*hook)(void *priv, int set), void *priv);

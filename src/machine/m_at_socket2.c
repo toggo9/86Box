@@ -153,6 +153,22 @@ machine_at_ali1429_common_init(const machine_t *model, int is_green)
 }
 
 int
+machine_at_winbios1429_init(const machine_t *model)
+{
+    int ret;
+
+    ret = bios_load_linear("roms/machines/win486/ali1429g.amw",
+                           0x000f0000, 65536, 0);
+
+    if (bios_only || !ret)
+        return ret;
+
+    machine_at_ali1429_common_init(model, 1);
+
+    return ret;
+}
+
+int
 machine_at_ali1429_init(const machine_t *model)
 {
     int ret;
@@ -170,41 +186,33 @@ machine_at_ali1429_init(const machine_t *model)
 
 int
 machine_at_acera1g_init(const machine_t *model)
+
 {
-    int ret;
+    int ret = 0;
+    const char* fn;
 
-    ret = bios_load_linear("roms/machines/acera1g/4alo001.bin",
-                           0x000e0000, 131072, 0);
-
-    if (bios_only || !ret)
+    /* No ROMs available */
+    if (!device_available(model->device))
         return ret;
 
-    machine_at_common_init(model);
+    device_context(model->device);
+    fn = device_get_bios_file(machine_get_device(machine), device_get_config_bios("bios_versions"), 0);
+    ret = bios_load_linear(fn, 0x000e0000, 131072, 0);
+    device_context_restore();
+	
+	machine_at_common_init(model);
+
     device_add(&ali1429g_device);
-
-    if (gfxcard[0] == VID_INTERNAL)
-        device_add(machine_get_vid_device(machine));
-
     device_add_params(machine_get_kbc_device(machine), (void *) model->kbc_params);
+	
+	if (gfxcard[0] == VID_INTERNAL)
+        device_add(machine_get_vid_device(machine));
+	
+	device_add_params(&pc87310_device, (void *) (PC87310_ALI));
+	device_add(&ide_ali5213_device);
 
-    device_add_params(&pc87310_device, (void *) (PC87310_ALI));
-    device_add(machine_get_ide_device(machine));
-
-    return ret;
-}
-
-int
-machine_at_winbios1429_init(const machine_t *model)
-{
-    int ret;
-
-    ret = bios_load_linear("roms/machines/win486/ali1429g.amw",
-                           0x000f0000, 65536, 0);
-
-    if (bios_only || !ret)
-        return ret;
-
-    machine_at_ali1429_common_init(model, 1);
+    if (fdc_current[0] == FDC_INTERNAL)
+        device_add(&fdc_at_device);
 
     return ret;
 }
@@ -266,10 +274,32 @@ machine_at_g486ip_init(const machine_t *model)
     pci_register_slot(0x0F, PCI_CARD_NORMAL,      3, 4, 1, 2); /* 03 = Slot 1 */
     pci_register_slot(0x0E, PCI_CARD_NORMAL,      2, 3, 4, 1); /* 04 = Slot 2 */
     pci_register_slot(0x0D, PCI_CARD_NORMAL,      1, 2, 3, 4); /* 05 = Slot 3 */
-
-    device_add_params(machine_get_kbc_device(machine), (void *) model->kbc_params);
+    device_add_params(machine_get_kbc_device(machine), (void *) model->kbc_params);                  /* AMI Megakey 1993 stanalone ('P') */
 
     device_add(&ims8848_device);
+
+    if (fdc_current[0] == FDC_INTERNAL)
+        device_add(&fdc_at_device);
+
+    return ret;
+}
+
+int
+machine_at_486ocvplus_init(const machine_t *model)
+{
+    int ret;
+
+    ret = bios_load_linear("roms/machines/486ocvplus/OCV-128K.ROM",
+                           0x000e0000, 131072, 0);
+
+    if (bios_only || !ret)
+        return ret;
+
+    machine_at_common_init(model);
+
+    device_add(&opti499_device);
+
+    device_add_params(machine_get_kbc_device(machine), (void *) model->kbc_params);
 
     if (fdc_current[0] == FDC_INTERNAL)
         device_add(&fdc_at_device);
@@ -379,6 +409,50 @@ machine_at_auvacam_init(const machine_t *model)
     return ret;
 }
 
+/* SiS 461 */
+int
+machine_at_ms4130_init(const machine_t *model)
+{
+    int ret;
+
+    ret = bios_load_linear("roms/machines/ms4130/MS4130.bin",
+                           0x000f0000, 65536, 0);
+
+    if (bios_only || !ret)
+        return ret;
+
+    machine_at_common_init(model);
+
+    device_add(&sis_85c461_device);
+    device_add_params(machine_get_kbc_device(machine), (void *) model->kbc_params);
+
+    if (fdc_current[0] == FDC_INTERNAL)
+        device_add(&fdc_at_device);
+
+    return ret;
+}
+
+int
+machine_at_auva486_init(const machine_t *model)
+{
+    int ret;
+
+    ret = bios_load_linear("roms/machines/auva486/CAM33-40-50-SG0.rom",
+                           0x000f0000, 65536, 0);
+
+    if (bios_only || !ret)
+        return ret;
+
+    machine_at_common_init(model);
+
+    device_add(&sis_85c461_device);
+    device_add_params(machine_get_kbc_device(machine), (void *) model->kbc_params);
+
+    if (fdc_current[0] == FDC_INTERNAL)
+        device_add(&fdc_at_device);
+
+    return ret;
+}
 int
 machine_at_decpclpv_init(const machine_t *model)
 {
@@ -439,6 +513,77 @@ machine_at_dell466np_init(const machine_t *model)
 }
 
 int
+machine_at_netplex486_init(const machine_t *model)
+
+{
+    int ret = 0;
+    const char* fn;
+
+    /* No ROMs available */
+    if (!device_available(model->device))
+        return ret;
+
+    device_context(model->device);
+    fn = device_get_bios_file(machine_get_device(machine), device_get_config_bios("bios_versions"), 0);
+    ret = bios_load_linear(fn, 0x000c0000, 262144, 0);
+    device_context_restore();
+	
+	machine_at_common_init(model);
+	
+	device_add(&sis_85c461_device);
+
+    if (gfxcard[0] == VID_INTERNAL)
+        device_add(machine_get_vid_device(machine));
+    else {
+        for (uint16_t i = 0; i < 32768; i++)
+            rom[i] = mem_readb_phys(0x000c0000 + i);
+    }
+    mem_mapping_set_addr(&bios_mapping, 0x0c0000, 0x40000);
+    mem_mapping_set_exec(&bios_mapping, rom);
+	
+    device_add_params(machine_get_kbc_device(machine), (void *) model->kbc_params);
+
+    device_add(machine_get_ide_device(machine));
+    device_add_params(&fdc37c6xx_device, (void *) (FDC37C661 | FDC37C6XX_IDE_PRI));
+   
+    return ret;
+}
+
+static const device_config_t netplex486_config[] = {
+    // clang-format off
+    {
+        .name = "bios_versions",
+        .description = "BIOS Versions",
+        .type = CONFIG_BIOS,
+        .default_string = "netplex486_sep93",
+        .default_int = 0,
+        .file_filter = "",
+        .spinner = { 0 }, /*W1*/
+        .bios = {
+            { .name = "Phoenix ROM BIOS PLUS 1.10 Revision A01 (09/02/1993)", .internal_name = "netplex486_sep93", .bios_type = BIOS_NORMAL,
+              .files_no = 1, .local = 0, .size = 262144, .files = { "roms/machines/netplex486/netplex486_sep93.bin", "" } },
+            { .name = "Phoenix ROM BIOS PLUS 1.10 Revision A02 (03/24/1994)", .internal_name = "netplex486_mar94", .bios_type = BIOS_NORMAL,
+              .files_no = 1, .local = 0, .size = 262144, .files = { "roms/machines/netplex486/netplex486_mar94.bin", "" } },
+        },
+    },
+    { .name = "", .description = "", .type = CONFIG_END }
+};
+
+const device_t netplex486_device = {
+    .name          = "Dell System 4XX/P NetPlex",
+    .internal_name = "netplex486",
+    .flags         = 0,
+    .local         = 0,
+    .init          = NULL,
+    .close         = NULL,
+    .reset         = NULL,
+    .available     = NULL,
+    .speed_changed = NULL,
+    .force_redraw  = NULL,
+    .config        = netplex486_config
+};
+
+int
 machine_at_valuepoint433_init(const machine_t *model) // hangs without the PS/2 mouse
 {
     int ret;
@@ -469,6 +614,28 @@ machine_at_valuepoint433_init(const machine_t *model) // hangs without the PS/2 
     }
     mem_mapping_set_addr(&bios_mapping, 0x0c0000, 0x40000);
     mem_mapping_set_exec(&bios_mapping, rom);
+
+    return ret;
+}
+
+int
+machine_at_pkm0037s_init(const machine_t *model)
+{
+    int ret;
+
+    ret = bios_load_linear("roms/machines/pkm0037s/0037S.001.03.1.bin",
+                           0x000f0000, 65536, 0);
+
+    if (bios_only || !ret)
+        return ret;
+
+    machine_at_common_init(model);
+
+    device_add(&sis_85c461_device);
+    device_add_params(machine_get_kbc_device(machine), (void *) model->kbc_params);
+
+    if (fdc_current[0] == FDC_INTERNAL)
+        device_add(&fdc_at_device);
 
     return ret;
 }
@@ -574,6 +741,393 @@ machine_at_sensation2_init(const machine_t *model)
 
     if (gfxcard[0] == VID_INTERNAL)
         device_add(machine_get_vid_device(machine));
+
+    return ret;
+}
+
+int
+machine_at_evoiv_init(const machine_t *model)
+{
+    int ret;
+
+    ret = bios_load_linear("roms/machines/evoiv/alrevo-63d7d9e0c8206403830081.bin",
+                           0x000f0000, 65536, 0);
+
+    if (bios_only || !ret)
+        return ret;
+
+    machine_at_common_init(model);
+
+    device_add(&vl82c480_device);
+	device_add(&vl82c113_device);
+    device_add_params(&fdc37c6xx_device, (void *) FDC37C663);
+    
+    return ret;
+}
+
+int
+machine_at_lp486ms_init(const machine_t *model)
+{
+    int ret;
+
+    ret = bios_load_linear("roms/machines/lp486ms/compuadd-lp486ms-6757107ea96a1986417891.bin",
+                           0x000e0000, 131072, 0);
+
+    if (bios_only || !ret)
+        return ret;
+
+    machine_at_common_init(model);
+
+    device_add(&vl82c480_device);
+	device_add(&vl82c113_device);
+	
+	device_add(&phoenix_486_jumper_pci_device);
+	
+	if (gfxcard[0] == VID_INTERNAL)
+        device_add(machine_get_vid_device(machine));
+
+    device_add(machine_get_ide_device(machine));
+    device_add_params(&fdc37c6xx_device, (void *) (FDC37C661 | FDC37C6XX_IDE_PRI));
+    
+    return ret;
+}
+
+/* VLSI 82C486 */
+int
+machine_at_prolineamt_init(const machine_t *model)
+{
+    int ret = 0;
+    const char* fn;
+
+    /* No ROMs available */
+    if (!device_available(model->device))
+        return ret;
+
+    device_context(model->device);
+    fn = device_get_bios_file(machine_get_device(machine), device_get_config_bios("bios_versions"), 0);
+    ret = bios_load_linear(fn, 0x000c0000, 262144, 0);
+    device_context_restore();
+
+    machine_at_common_init(model);
+
+    device_add(&vl82c486_device);
+    device_add(&vl82c113_device);
+	device_add(machine_get_ide_device(machine));
+    device_add_params(&fdc37c6xx_device, (void *) (FDC37C661 | FDC37C6XX_IDE_PRI));
+	
+	memcpy(&rom[0x00020000], rom, 131072);
+	
+	video_reset(gfxcard[0]);
+
+    if (gfxcard[0] != VID_INTERNAL) {
+        for (uint16_t i = 0; i < 32768; i++)
+            rom[i] = mem_readb_phys(0x000c0000 + i);
+    }
+    mem_mapping_set_addr(&bios_mapping, 0x0c0000, 0x40000);
+    mem_mapping_set_exec(&bios_mapping, rom);
+
+    if (gfxcard[0] == VID_INTERNAL)
+        device_add(machine_get_vid_device(machine));
+	
+	if (fdc_current[0] == FDC_INTERNAL) {
+        fdd_set_turbo(&drives[0], 1);
+        fdd_set_turbo(&drives[1], 1);
+    }
+
+    
+    return ret;
+}
+
+static const device_config_t prolineamt_config[] = {
+    // clang-format off
+    {
+        .name = "bios_versions",
+        .description = "BIOS Versions",
+        .type = CONFIG_BIOS,
+        .default_string = "prolineamt_oct93",
+        .default_int = 0,
+        .file_filter = "",
+        .spinner = { 0 }, /*W1*/
+        .bios = {
+            { .name = "09/29/93", .internal_name = "prolineamt_sep93", .bios_type = BIOS_NORMAL,
+              .files_no = 1, .local = 0, .size = 131072, .files = { "roms/machines/prolineamt/bios93.9.29.bin", "" } },
+            { .name = "10/27/93", .internal_name = "prolineamt_oct93", .bios_type = BIOS_NORMAL,
+              .files_no = 1, .local = 0, .size = 131072, .files = { "roms/machines/prolineamt/bios93.10.27.bin", "" } },
+			{ .name = "05/02/94", .internal_name = "prolineamt_may94", .bios_type = BIOS_NORMAL,
+              .files_no = 1, .local = 0, .size = 131072, .files = { "roms/machines/prolineamt/COMPAQ_PROLINEA_MT_05-02-94.bin", "" } },  
+            
+        },
+    },
+    { .name = "", .description = "", .type = CONFIG_END }
+    // clang-format on
+};
+
+
+
+const device_t prolineamt_device = {
+    .name          = "Compaq ProLinea MT",
+    .internal_name = "prolineamt",
+    .flags         = 0,
+    .local         = 0,
+    .init          = NULL,
+    .close         = NULL,
+    .reset         = NULL,
+    .available 	   = NULL,
+    .speed_changed = NULL,
+    .force_redraw  = NULL,
+    .config        = prolineamt_config
+};
+
+int
+machine_at_prolinea425s_init(const machine_t *model)
+{
+    int ret = 0;
+    const char* fn;
+
+    /* No ROMs available */
+    if (!device_available(model->device))
+        return ret;
+
+    device_context(model->device);
+    fn = device_get_bios_file(machine_get_device(machine), device_get_config_bios("bios_versions"), 0);
+    ret = bios_load_linear(fn, 0x000c0000, 262144, 0);
+    device_context_restore();
+	
+	memcpy(&rom[0x00020000], rom, 131072);
+
+    machine_at_common_init(model);
+
+    device_add(&vl82c486_device);
+    device_add(&vl82c113_device);
+	device_add(machine_get_ide_device(machine));
+	device_add_params(&pc873xx_device, (void *) (PCX73XX_IDE_PRI));
+	device_add(&intel_flash_bxt_device);
+
+	video_reset(gfxcard[0]);
+	
+	if (gfxcard[0] == VID_INTERNAL)
+        device_add(machine_get_vid_device(machine));
+	
+	if (fdc_current[0] == FDC_INTERNAL) {
+        fdd_set_turbo(&drives[0], 1);
+        fdd_set_turbo(&drives[1], 1);
+    }
+
+	
+	if (gfxcard[0] != VID_INTERNAL) {
+        for (uint16_t i = 0; i < 32768; i++)
+            rom[i] = mem_readb_phys(0x000c0000 + i);
+    }
+    mem_mapping_set_addr(&bios_mapping, 0x0c0000, 0x40000);
+    mem_mapping_set_exec(&bios_mapping, rom);
+    
+    return ret;
+}
+
+static const device_config_t prolinea425s_config[] = {
+    // clang-format off
+    {
+        .name = "bios_versions",
+        .description = "BIOS Versions",
+        .type = CONFIG_BIOS,
+        .default_string = "prolinea425s_jul93",
+        .default_int = 0,
+        .file_filter = "",
+        .spinner = { 0 }, /*W1*/
+        .bios = {
+            { .name = "03/25/93", .internal_name = "prolinea425s_mar93", .bios_type = BIOS_NORMAL,
+              .files_no = 1, .local = 0, .size = 131072, .files = { "roms/machines/prolinea425s/Compaq-Prolinea-486-4-25S.BIN", "" } },
+            { .name = "07/02/93", .internal_name = "prolinea425s_jul93", .bios_type = BIOS_NORMAL,
+              .files_no = 1, .local = 0, .size = 131072, .files = { "roms/machines/prolinea425s/Compaq Prolinea 4-25s BIOS.bin", "" } },
+            
+        },
+    },
+    { .name = "", .description = "", .type = CONFIG_END }
+    // clang-format on
+};
+
+
+
+const device_t prolinea425s_device = {
+    .name          = "Compaq ProLinea 4/25s",
+    .internal_name = "prolinea425s",
+    .flags         = 0,
+    .local         = 0,
+    .init          = NULL,
+    .close         = NULL,
+    .reset         = NULL,
+    .available 	   = NULL,
+    .speed_changed = NULL,
+    .force_redraw  = NULL,
+    .config        = prolinea425s_config
+};
+
+int
+machine_at_prolinea450_init(const machine_t *model)
+{
+    int ret;
+
+    ret = bios_load_linear("roms/machines/prolinea450/Compaq System Bios 486C2.bin",
+                           0x000c0000, 262144, 0);
+
+    if (bios_only || !ret)
+        return ret;
+	
+	memcpy(&rom[0x00020000], rom, 131072);
+
+    machine_at_common_init(model);
+
+    device_add(&vl82c486_device);
+    device_add(&vl82c113_device);
+	device_add(machine_get_ide_device(machine));
+	device_add_params(&pc873xx_device, (void *) (PCX73XX_IDE_PRI | PCX730X_398));
+	device_add(&intel_flash_bxt_device);
+
+	video_reset(gfxcard[0]);
+	
+	if (gfxcard[0] == VID_INTERNAL)
+        device_add(machine_get_vid_device(machine));
+	
+	if (fdc_current[0] == FDC_INTERNAL) {
+        fdd_set_turbo(&drives[0], 1);
+        fdd_set_turbo(&drives[1], 1);
+    }
+
+	
+	if (gfxcard[0] != VID_INTERNAL) {
+        for (uint16_t i = 0; i < 32768; i++)
+            rom[i] = mem_readb_phys(0x000c0000 + i);
+    }
+    mem_mapping_set_addr(&bios_mapping, 0x0c0000, 0x40000);
+    mem_mapping_set_exec(&bios_mapping, rom);
+    
+    return ret;
+}
+
+int
+machine_at_prolinea466_init(const machine_t *model)
+{
+    int ret;
+
+    ret = bios_load_linear("roms/machines/prolinea466/COMPAQ_PROLINEA_07-29-94.bin",
+                           0x000c0000, 262144, 0);
+
+    if (bios_only || !ret)
+        return ret;
+	
+	memcpy(&rom[0x00020000], rom, 131072);
+
+    machine_at_common_init(model);
+
+    device_add(&vl82c486_device);
+    device_add(&vl82c113_device);
+	device_add(machine_get_ide_device(machine));
+	device_add_params(&fdc37c6xx_device, (void *) (FDC37C665 | FDC37C6XX_IDE_PRI));
+
+	
+	if (gfxcard[0] == VID_INTERNAL)
+        device_add(machine_get_vid_device(machine));
+	
+	if (fdc_current[0] == FDC_INTERNAL) {
+        fdd_set_turbo(&drives[0], 1);
+        fdd_set_turbo(&drives[1], 1);
+    }
+
+	
+	if (gfxcard[0] != VID_INTERNAL) {
+        for (uint16_t i = 0; i < 32768; i++)
+            rom[i] = mem_readb_phys(0x000c0000 + i);
+    }
+    mem_mapping_set_addr(&bios_mapping, 0x0c0000, 0x40000);
+    mem_mapping_set_exec(&bios_mapping, rom);
+    
+    return ret;
+}
+
+/* VIA 82C49x */
+int
+machine_at_fic486vav_init(const machine_t *model)
+{
+    int ret;
+
+    ret = bios_load_linear("roms/machines/fic486vav/Mainboard_FIC_486-VAV_RevA_v1026a.bin",
+                           0x000c0000, 262144, 0);
+
+    if (bios_only || !ret)
+        return ret;
+	
+	memcpy(&rom[0x00020000], rom, 131072);
+
+    machine_at_common_init(model);
+
+    device_add(&via_vt82c49x_device);
+    device_add_params(machine_get_kbc_device(machine), (void *) model->kbc_params);
+	device_add_params(&fdc37c6xx_device, (void *) FDC37C651);
+	device_add(machine_get_ide_device(machine));
+	
+	if (gfxcard[0] == VID_INTERNAL)
+        device_add(machine_get_vid_device(machine));
+	
+	if (gfxcard[0] != VID_INTERNAL) {
+        for (uint16_t i = 0; i < 32768; i++)
+            rom[i] = mem_readb_phys(0x000c0000 + i);
+    }
+    mem_mapping_set_addr(&bios_mapping, 0x0c0000, 0x40000);
+    mem_mapping_set_exec(&bios_mapping, rom);
+
+    return ret;
+}
+
+/* ETEQ ET6000 */
+int
+machine_at_olivettim4_init(const machine_t *model)
+{
+    int ret;
+
+    ret = bios_load_linear("roms/machines/olivettim4/trout09.bin",
+                           0x000e0000, 131072, 0);
+
+    if (bios_only || !ret)
+        return ret;
+
+    machine_at_common_init(model);
+	
+	device_add(&port_6x_olivetti_device);
+	
+	device_add(&et6000_device);
+	
+	device_add_params(machine_get_kbc_device(machine), (void *) model->kbc_params);
+	
+	device_add_params(&pc87310_device, (void *) (PC87310_ALI));
+	
+	if (gfxcard[0] == VID_INTERNAL)
+        device_add(machine_get_vid_device(machine));
+
+    return ret;
+}
+
+/* C&T CS4031 */
+int
+machine_at_olivettim6_init(const machine_t *model)
+{
+    int ret;
+
+    ret = bios_load_linear("roms/machines/olivettim6/BIOS.ROM",
+                           0x000f0000, 65536, 0);
+
+    if (bios_only || !ret)
+        return ret;
+
+    machine_at_common_init(model);
+	
+	device_add(&port_6x_olivetti_device);
+	
+	device_add(&cs4031_device);
+	
+	device_add_params(machine_get_kbc_device(machine), (void *) model->kbc_params);
+	
+	device_add(machine_get_ide_device(machine));
+    device_add_params(&pc873xx_device, (void *) (PCX73XX_IDE_PRI | PCX730X_398));
 
     return ret;
 }

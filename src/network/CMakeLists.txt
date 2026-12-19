@@ -38,6 +38,7 @@ list(APPEND net_sources
     net_plip.c
     net_event.c
     net_null.c
+    net_tlan.c
     net_tulip.c
     net_smc_epic100.c
     net_rtl8139.c

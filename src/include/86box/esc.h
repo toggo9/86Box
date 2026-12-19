@@ -39,6 +39,7 @@ extern void esc_serr(void);
 
 extern void esc_set_embedded_id(const char *mfg, uint16_t product,
                                 uint8_t rev);
+extern void esc_set_apmc_smi(int enable);
 extern void esc_set_board_id(const char *mfg, uint16_t product, uint8_t rev);
 
 #endif /*EMU_ESC_H*/

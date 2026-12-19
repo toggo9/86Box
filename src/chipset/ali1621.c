@@ -42,7 +42,7 @@ typedef struct ali1621_t {
 
     uint8_t pci_conf[256];
 
-    smram_t   *smram[2];
+    smram_t *smram[2];
     agpgart_t *agpgart;
 } ali1621_t;
 

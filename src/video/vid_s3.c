@@ -54,6 +54,8 @@
 #define ROM_AMI_86C924                 "roms/video/s3/S3924AMI.BIN"
 #define ROM_DIAMOND_STEALTH_VRAM_924   "roms/video/s3/STEALTH.BIN"
 #define ROM_METHEUS_86C928             "roms/video/s3/928.VBI"
+#define ROM_MIROCRYSTAL24_86C928_ISA   "roms/video/s3/Bios_V1.2.rom"
+#define ROM_MIROCRYSTAL24_86C928_VLB   "roms/video/s3/miro-crystal-24s-vlb-v1-21-m27c256b-at-dip28-6a00de199d3bf370802122.BIN"
 #define ROM_ELSAWIN1KVL_86C928         "roms/video/s3/ELSA_Winner_XHR_1000VL.BIN"
 #define ROM_ELSAWIN1KPCI_86C928        "roms/video/s3/ELSA_Winner_10000_PCI_BIOS_3.04.02.BIN"
 #define ROM_ELSAWIN2K_86C928           "roms/video/s3/elsa-winner-2000-vga-bios-v1-02-03-66b7554c706d6962736994.bin"
@@ -126,6 +128,7 @@ enum {
     S3_PHOENIX_86C805,
     S3_ORCHID_86C911,
     S3_METHEUS_86C928,
+	S3_MIROCRYSTAL24_86C928,
     S3_ELSAWIN1K_86C928,
     S3_ELSAWIN1KPCI_86C928,
     S3_ELSAWIN2K_86C928,
@@ -2796,17 +2799,17 @@ s3_hwcursor_draw(svga_t *svga, int displine)
                 fg = svga->pallook[svga->crtc[0xe]];
                 bg = svga->pallook[svga->crtc[0xf]];
             } else {
-                if ((s3->chip >= S3_86C928) && (s3->chip <= S3_86C805I)) {
-                    if (s3->color_16bit) {
-                        shift = 2;
-                        width = 8;
-                        fg = svga->pallook[svga->crtc[0xe]];
-                        bg = svga->pallook[svga->crtc[0xf]];
-                    } else {
+            if ((s3->chip >= S3_86C928) && (s3->chip <= S3_86C805I)) {
+                if (s3->color_16bit) {
+                    shift = 2;
+                    width = 8;
+                    fg = svga->pallook[svga->crtc[0xe]];
+                    bg = svga->pallook[svga->crtc[0xf]];
+                } else {
                         if (s3->chip != S3_86C805I) {
-                            if (!(svga->crtc[0x45] & 0x04)) {
-                                shift = 2;
-                                width = 8;
+                        if (!(svga->crtc[0x45] & 0x04)) {
+                            shift = 2;
+                            width = 8;
                             }
                         }
                         fg = video_15to32[s3->hwc_fg_col & 0xffff];
@@ -2826,17 +2829,17 @@ s3_hwcursor_draw(svga_t *svga, int displine)
                 fg = svga->pallook[svga->crtc[0xe]];
                 bg = svga->pallook[svga->crtc[0xf]];
             } else {
-                if ((s3->chip >= S3_86C928) && (s3->chip <= S3_86C805I)) {
-                    if (s3->color_16bit) {
-                        shift = 2;
-                        width = 8;
-                        fg = svga->pallook[svga->crtc[0xe]];
-                        bg = svga->pallook[svga->crtc[0xf]];
-                    } else {
+            if ((s3->chip >= S3_86C928) && (s3->chip <= S3_86C805I)) {
+                if (s3->color_16bit) {
+                    shift = 2;
+                    width = 8;
+                    fg = svga->pallook[svga->crtc[0xe]];
+                    bg = svga->pallook[svga->crtc[0xf]];
+                } else {
                         if (s3->chip != S3_86C805I) {
-                            if (!(svga->crtc[0x45] & 0x04)) {
-                                shift = 2;
-                                width = 8;
+                        if (!(svga->crtc[0x45] & 0x04)) {
+                            shift = 2;
+                            width = 8;
                             }
                         }
                         fg = video_16to32[s3->hwc_fg_col & 0xffff];
@@ -4209,7 +4212,7 @@ s3_out(uint16_t addr, uint8_t val, void *priv)
                     svga->hwcursor.addr = ((((svga->crtc[0x4c] << 8) | svga->crtc[0x4d]) & 0xfff) * 1024) + (svga->hwcursor.yoff * 16);
                     if (s3->chip >= S3_TRIO32) {
                         if (svga->bpp == 32)
-                            svga->hwcursor.x <<= 1;
+                        svga->hwcursor.x <<= 1;
                     } else if (s3->chip <= S3_86C805) {
                         if ((svga->bpp == 15) || (svga->bpp == 16))
                             svga->hwcursor.x >>= 1;
@@ -4810,8 +4813,8 @@ s3_recalctimings(svga_t *svga)
         if (!svga->scrblank && svga->attr_palette_enable && (svga->crtc[0x43] & 0x80)) {
             /* TODO: In case of bug reports, disable 9-dots-wide character clocks in graphics modes. */
             svga->dots_per_clock = ((svga->seqregs[1] & 1) ? 16 : 18);
-            /* CR43 bit 7 doubles all the horizontal parameters, the display width too. */
-            svga->hdisp <<= 1;
+    /* CR43 bit 7 doubles all the horizontal parameters, the display width too. */
+        svga->hdisp <<= 1;
         }
     }
 
@@ -4847,7 +4850,7 @@ s3_recalctimings(svga_t *svga)
         if (svga->crtc[0x5e] & 0x10)
             svga->vsyncstart |= 0x400;
 
-        svga->split = svga->crtc[0x18];
+        svga->split       = svga->crtc[0x18];
         if (svga->crtc[7] & 0x10)
             svga->split |= 0x100;
         if (svga->crtc[9] & 0x40)
@@ -5166,9 +5169,9 @@ s3_recalctimings(svga_t *svga)
                                 svga->hdisp >>= 1;
                                 if (svga->dots_per_clock == 16) {
                                     svga->clock *= 2.0;
-                                    svga->dots_per_clock >>= 1;
-                                }
                                 svga->dots_per_clock >>= 1;
+                                }
+                                    svga->dots_per_clock >>= 1;
                                 break;
                             default:
                                 break;
@@ -5372,9 +5375,9 @@ s3_recalctimings(svga_t *svga)
                                 svga->hdisp >>= 1;
                                 if (svga->dots_per_clock == 16) {
                                     svga->clock *= 2.0;
-                                    svga->dots_per_clock >>= 1;
-                                }
                                 svga->dots_per_clock >>= 1;
+                                }
+                                    svga->dots_per_clock >>= 1;
                                 break;
                             default:
                                 break;
@@ -5740,8 +5743,8 @@ s3_recalctimings(svga_t *svga)
                                 if (svga->getclock == icd2061_getclock) { /*ICD2061 clock chip*/
                                     if (svga->crtc[0x31] & 0x02) {
                                         if (svga->dots_per_clock == 16) {
-                                            svga->hdisp >>= 2;
-                                            svga->dots_per_clock >>= 2;
+                                        svga->hdisp >>= 2;
+                                        svga->dots_per_clock >>= 2;
                                             svga->clock *= 2.0;
                                             if (svga->hdisp == 640)
                                                 s3->width = 1024;
@@ -8456,7 +8459,7 @@ polygon_end(s3_t *s3)
 
 #define READ(addr, dat)                                                 \
     if (s3->bpp == 0)                                                   \
-        dat = s3_accel_read_pixel(s3, addr);                            \
+        dat = s3_accel_read_pixel(s3, addr);                          \
     else if (s3->bpp == 1)                                              \
         dat = *(uint16_t *)&vram[(addr) & s3->vram_mask];               \
     else if (s3->bpp == 2)                                              \
@@ -11871,6 +11874,17 @@ s3_init(const device_t *info)
             else
                 video_inform_card(&s3->svga.timing, &timing_s3_86c801, VIDEO_FLAG_TYPE_SPECIAL, video_monitor_pending);
             break;
+		case S3_MIROCRYSTAL24_86C928:
+		if (info->flags & DEVICE_VLB)
+            bios_fn = ROM_MIROCRYSTAL24_86C928_VLB;
+		else
+			bios_fn = ROM_MIROCRYSTAL24_86C928_ISA;
+            chip    = S3_86C928;
+            if (info->flags & DEVICE_VLB)
+                video_inform_card(&s3->svga.timing, &timing_s3_86c805, VIDEO_FLAG_TYPE_SPECIAL, video_monitor_pending);
+            else
+                video_inform_card(&s3->svga.timing, &timing_s3_86c801, VIDEO_FLAG_TYPE_SPECIAL, video_monitor_pending);
+            break;			
         case S3_ELSAWIN1K_86C928:
             bios_fn = ROM_ELSAWIN1KVL_86C928;
             chip    = S3_86C928;
@@ -12417,8 +12431,8 @@ s3_init(const device_t *info)
             } else {
                 svga->ramdac    = device_add(&sc11483_ramdac_device);
                 s3->ramdac_type = SC1148X;
-                svga->clock_gen = device_add(&ics2494an_305_device);
-                svga->getclock  = ics2494_getclock;
+            svga->clock_gen = device_add(&ics2494an_305_device);
+            svga->getclock  = ics2494_getclock;
             }
             break;
 
@@ -12460,10 +12474,10 @@ s3_init(const device_t *info)
                 sdac_set_ref_clock(svga->ramdac, 14318184.0f);
                 svga_recalctimings(svga);
             } else {
-                svga->ramdac    = device_add(&att491_ramdac_device);
-                s3->ramdac_type = ATT49X;
-                svga->clock_gen = device_add(&av9194_device);
-                svga->getclock  = av9194_getclock;
+            svga->ramdac    = device_add(&att491_ramdac_device);
+            s3->ramdac_type = ATT49X;
+            svga->clock_gen = device_add(&av9194_device);
+            svga->getclock  = av9194_getclock;
             }
             break;
 
@@ -12611,6 +12625,20 @@ s3_init(const device_t *info)
             svga->clock_gen   = device_add(&ics2494an_305_device);
             svga->getclock    = ics2494_getclock;
             break;
+			
+		case S3_MIROCRYSTAL24_86C928:
+            svga->decode_mask = (4 << 20) - 1;
+            stepping          = 0x91; /*86C928D*/
+            s3->id            = stepping;
+            s3->id_ext        = stepping;
+            s3->id_ext_pci    = 0;
+            s3->packed_mmio   = 0;
+            svga->crtc[0x5a]  = 0x0a;
+            svga->ramdac      = device_add(&bt485_ramdac_device);
+            s3->ramdac_type   = BT48X;
+            svga->clock_gen   = device_add(&ics2494an_305_device);
+            svga->getclock    = ics2494_getclock;
+            break;			
 
         case S3_ELSAWIN1KPCI_86C928:
             svga->decode_mask = (4 << 20) - 1;
@@ -12657,8 +12685,8 @@ s3_init(const device_t *info)
 
             s3->id     = stepping;
             s3->id_ext = s3->id_ext_pci = stepping;
-            s3->packed_mmio = 0;
-            svga->crtc[0x5a] = 0x0a;
+            s3->packed_mmio             = 0;
+            svga->crtc[0x5a]            = 0x0a;
             if (s3->card_type == S3_DEC_VISION864) {
                 svga->ramdac = device_add(&stg1700_ramdac_device);
                 s3->ramdac_type = STG170X;
@@ -12666,11 +12694,11 @@ s3_init(const device_t *info)
                 svga->getclock = icd2061_getclock;
                 icd2061_set_clocks(svga->clock_gen, 14318184.0f, 25175000.0f, 28322000.0f, 28322000.0f);
             } else {
-                svga->ramdac = device_add(&sdac_ramdac_device);
-                s3->ramdac_type = S3_SDAC;
-                svga->clock_gen = svga->ramdac;
-                svga->getclock = sdac_getclock;
-                sdac_set_ref_clock(svga->ramdac, 14318184.0f);
+            svga->ramdac                = device_add(&sdac_ramdac_device);
+            s3->ramdac_type             = S3_SDAC;
+            svga->clock_gen             = svga->ramdac;
+            svga->getclock              = sdac_getclock;
+            sdac_set_ref_clock(svga->ramdac, 14318184.0f);
             }
             svga_recalctimings(svga);
             break;
@@ -14065,6 +14093,16 @@ static const device_config_t s3_86c928_isa_config[] = {
                 .flags         = 0,
                 .files         = { ROM_METHEUS_86C928, "" }
             },
+			{
+                .name          = "miroCRYSTAL 24S",
+                .internal_name = "mirocrystal24s_isa",
+                .bios_type     = BIOS_NORMAL,
+                .files_no      = 1,
+                .local         = S3_MIROCRYSTAL24_86C928,
+                .size          = 32768,
+                .flags         = 0,
+                .files         = { ROM_MIROCRYSTAL24_86C928_ISA, "" }
+            },
             { .files_no = 0 }
         },
     },
@@ -14116,6 +14154,16 @@ static const device_config_t s3_86c928_vlb_config[] = {
                 .size          = 32768,
                 .flags         = 0,
                 .files         = { ROM_METHEUS_86C928, "" }
+            },
+			{
+                .name          = "miroCRYSTAL 24S",
+                .internal_name = "mirocrystal24s_vlb",
+                .bios_type     = BIOS_NORMAL,
+                .files_no      = 1,
+                .local         = S3_MIROCRYSTAL24_86C928,
+                .size          = 32768,
+                .flags         = 0,
+                .files         = { ROM_MIROCRYSTAL24_86C928_VLB, "" }
             },
             { .files_no = 0 }
         },

@@ -350,6 +350,8 @@ pc87309_write(uint16_t port, uint8_t val, void *priv)
                 dev->regs[dev->cur_reg] = val;
                 break;
             case 0x21:
+                /* SIOC1: bits 7-6 are general purpose scratch bits (the
+                   Compaq BIOSes keep their warm-boot flags there). */
                 dev->regs[dev->cur_reg] = val;
                 fdc_toggle_flag(dev->fdc, FDC_FLAG_PS2_MCA, !(val & 0x04));
                 superio_handler(dev);

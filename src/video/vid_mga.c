@@ -441,7 +441,7 @@ typedef struct mystique_t {
 
     rom_t bios_rom;
 
-    int type, is_agp;
+    int type, is_agp, onboard;
 
     float pll_ref_clock;
 
@@ -6976,6 +6976,9 @@ mystique_pci_write(UNUSED(int func), int addr, UNUSED(int len), uint8_t val, voi
             if (addr == 0x30)
                 mystique->pci_regs[addr] &= 1;
 
+		 if (mystique->onboard)
+           return;
+
             if (mystique->pci_regs[0x30] & 0x01) {
                 uint32_t biosaddr = (mystique->pci_regs[0x32] << 16) | (mystique->pci_regs[0x33] << 24);
                 mem_mapping_set_addr(&mystique->bios_rom.mapping, biosaddr, (mystique->type == MGA_G100) ? 0x10000 : 0x8000);
@@ -6998,6 +7001,8 @@ mystique_pci_write(UNUSED(int func), int addr, UNUSED(int len), uint8_t val, voi
             break;
         case 0x43:
             mystique->pci_regs[0x43] = val;
+			if (mystique->onboard)
+           break;
             if (val & 0x40) {
                 if (mystique->pci_regs[0x30] & 0x01) {
                     uint32_t biosaddr = (mystique->pci_regs[0x32] << 16) | (mystique->pci_regs[0x33] << 24);
@@ -7090,7 +7095,8 @@ mystique_init(const device_t *info)
     mystique_t *mystique = calloc(1, sizeof(mystique_t));
     const char *romfn = NULL;
 
-    mystique->type   = info->local;
+    mystique->type    = info->local & 0xff;
+    mystique->onboard = !!(info->local & 0x100);
     mystique->is_agp = !!(info->flags & DEVICE_AGP);
 
     if (mystique->type == MGA_G100)
@@ -7098,8 +7104,10 @@ mystique_init(const device_t *info)
     else
         mystique->pll_ref_clock = 14318181.0f;
 
-    if (mystique->type == MGA_2064W)
-        romfn = ROM_MILLENNIUM;
+    if (mystique->onboard)
+           romfn = NULL;
+       else if (mystique->type == MGA_2064W)
+           romfn = ROM_MILLENNIUM;
     else if (mystique->type == MGA_2164W)
         romfn = mystique->is_agp ? ROM_MILLENNIUM_II_AGP : ROM_MILLENNIUM_II;
     else if (mystique->type == MGA_1064SG)
@@ -7109,10 +7117,13 @@ mystique_init(const device_t *info)
     else
         romfn = ROM_MYSTIQUE_220;
 
-    if (mystique->type == MGA_G100)
-        rom_init(&mystique->bios_rom, romfn, 0xc0000, 0x10000, 0xffff, 0, MEM_MAPPING_EXTERNAL);
-    else
-        rom_init(&mystique->bios_rom, romfn, 0xc0000, 0x8000, 0x7fff, 0, MEM_MAPPING_EXTERNAL);
+    if (!mystique->onboard) {
+           if (mystique->type == MGA_G100)
+               rom_init(&mystique->bios_rom, romfn, 0xc0000, 0x10000, 0xffff, 0, MEM_MAPPING_EXTERNAL);
+           else
+               rom_init(&mystique->bios_rom, romfn, 0xc0000, 0x8000, 0x7fff, 0, MEM_MAPPING_EXTERNAL);
+           mem_mapping_disable(&mystique->bios_rom.mapping);
+       }
     mem_mapping_disable(&mystique->bios_rom.mapping);
 
     mystique->vram_size   = device_get_config_int("memory");
@@ -7171,15 +7182,17 @@ mystique_init(const device_t *info)
     mem_mapping_disable(&mystique->iload_mapping);
 
     if (romfn == NULL)
-        pci_add_card(PCI_ADD_VIDEO, mystique_pci_read, mystique_pci_write, mystique, &mystique->pci_slot);
+        pci_add_card((info->flags & DEVICE_AGP) ? PCI_ADD_AGP : PCI_ADD_VIDEO, mystique_pci_read, mystique_pci_write, mystique, &mystique->pci_slot);
     else
         pci_add_card((info->flags & DEVICE_AGP) ? PCI_ADD_AGP : PCI_ADD_NORMAL, mystique_pci_read, mystique_pci_write, mystique, &mystique->pci_slot);
     mystique->pci_regs[0x06] = 0x80;
     mystique->pci_regs[0x07] = 0 << 1;
-    mystique->pci_regs[0x2c] = mystique->bios_rom.rom[0x7ff8];
-    mystique->pci_regs[0x2d] = mystique->bios_rom.rom[0x7ff9];
-    mystique->pci_regs[0x2e] = mystique->bios_rom.rom[0x7ffa];
-    mystique->pci_regs[0x2f] = mystique->bios_rom.rom[0x7ffb];
+    if (!mystique->onboard) {
+        mystique->pci_regs[0x2c] = mystique->bios_rom.rom[0x7ff8];
+        mystique->pci_regs[0x2d] = mystique->bios_rom.rom[0x7ff9];
+        mystique->pci_regs[0x2e] = mystique->bios_rom.rom[0x7ffa];
+        mystique->pci_regs[0x2f] = mystique->bios_rom.rom[0x7ffb];
+    }
 
     mystique->svga.miscout    = 1;
     mystique->svga.adv_flags |= FLAG_PANNING_ATI;
@@ -7397,6 +7410,20 @@ const device_t millennium_device = {
     .config        = mystique_config
 };
 
+const device_t mystique_onboard_device = {
+    .name          = "Matrox Mystique (On-Board)",
+    .internal_name = "mystique_onboard",
+    .flags         = DEVICE_PCI,
+    .local         = MGA_1064SG | 0x100,
+    .init          = mystique_init,
+    .close         = mystique_close,
+    .reset         = NULL,
+    .available     = NULL,
+    .speed_changed = mystique_speed_changed,
+    .force_redraw  = mystique_force_redraw,
+    .config        = mystique_config
+};
+
 const device_t mystique_device = {
     .name          = "Matrox Mystique",
     .internal_name = "mystique",
@@ -7451,6 +7478,20 @@ const device_t millennium_ii_agp_device = {
     .speed_changed = mystique_speed_changed,
     .force_redraw  = mystique_force_redraw,
     .config        = millennium_ii_config
+};
+
+const device_t productiva_g100_onboard_device = {
+    .name          = "Matrox Productiva G100 (On-Board)",
+    .internal_name = "productiva_g100_onboard",
+    .flags         = DEVICE_AGP,
+    .local         = MGA_G100 | 0x100,
+    .init          = mystique_init,
+    .close         = mystique_close,
+    .reset         = NULL,
+    .available     = NULL,
+    .speed_changed = mystique_speed_changed,
+    .force_redraw  = mystique_force_redraw,
+    .config        = g100_config
 };
 
 #ifdef USE_G100

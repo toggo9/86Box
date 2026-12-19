@@ -21,7 +21,7 @@ extern const device_t acc3221_device;
 /* Acer / ALi */
 extern const device_t ali5113_device;
 
-#define ALI5123_370      0x00100
+#define ALI5123_370 0x00100
 #define ALI5123_NO_UART3 0x00200 /* M1543 (non-C): logical device 5 is UART2, no UART3 */
 
 extern const device_t ali5123_device;
@@ -54,11 +54,13 @@ extern const device_t pc87310_device;
 #define FDC37C6XX_IDE_SEC    0x00200
 
 #define FDC37C6XX_370        0x00400
+#define FDC37C6XX_IRQ_PLUS2  0x10000
 #define CT721                0x00800
 
 extern const device_t fdc37c6xx_device;
 
 extern const device_t fdc37c669_device;
+extern const device_t fdc37c669_67x_hybrid_device;
 
 #define FDC37C93X_NORMAL     0x00002
 #define FDC37C93X_FR         0x00003
@@ -81,12 +83,18 @@ extern const device_t fdc37c669_device;
 #define FDC37XXXX_370        0x02000
 
 extern const device_t fdc37c93x_device;
+extern const device_t fdc37c93x_fix_device;
 
 extern void    fdc37mx0x_watchdog_reset_ext(int origin);
 
 extern const device_t fdc37mx0x_device;
+extern const device_t fdc37mx0x_nokbc_device;
+
+extern const device_t fdc37m60x_nokbc_device;
 
 extern const device_t fdc37c67x_device;
+extern const device_t fdc37c67x_nokbc_device;
+extern const device_t fdc37c67x_fix_device;
 
 /* ITE */
 extern const device_t it8661f_device;
@@ -139,7 +147,11 @@ extern const device_t pc87310_device;
 #define PCX730X_BADDR        0x03000
 #define PCX730X_BADDR_SHIFT       12
 
+#define PCX730X_RTC          0x04000    /* RTC mit Bank 0/1/2 und APC im Chip (eigener NVR). */
+#define PCX7306_BASE_398     0x08000    /* PC87306: Konfig-Ports 398h/399h statt 2Eh/2Fh. */
+
 #define PCX7307_RTC          0x04000    /* The chip's RTC is the board's NVR (the PC97317's always is). */
+#define PCX730X_NO_SOC       0x02000000000
 
 extern const device_t pc87306_device;
 
@@ -151,6 +163,12 @@ extern const device_t pc97317_device;
 extern uint8_t        pc87307_gpio_pins(void *priv, int port);
 
 extern const device_t pc87309_device;
+
+/* National Semiconductors PC87317 */
+#define PCX7317_PC87317      0x000d0
+ 
+extern const device_t pc87317_device;
+
 
 /* LG Prime */
 #define GM82C803A            0x00000
@@ -190,6 +208,8 @@ extern void vt82c686_sio_write(uint8_t addr, uint8_t val, void *priv);
 extern const device_t via_vt82c686_sio_device;
 
 /* VLSI */
+extern const device_t vl82c107_device;
+extern const device_t vl82c107_fdc_device;
 extern const device_t vl82c113_device;
 
 /* Winbond */

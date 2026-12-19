@@ -262,10 +262,11 @@ sis_85c50x_write(int func, int addr, UNUSED(int len), uint8_t val, void *priv)
                 kbc_at_set_fast_reset(!!(val & 0x40));
                 break;
             case 0x60: /* SMI */
-                if ((dev->pci_conf[0x68] & 0x01) && !(dev->pci_conf[addr] & 0x02) && (val & 0x02)) {
-                    dev->pci_conf[0x69] |= 0x01;
-                    smi_raise();
-                }
+                if ((dev->pci_conf[0x68] & 0x01) &&
+				!(dev->pci_conf[addr] & 0x02) &&
+				(val & 0x02)) {
+				dev->pci_conf[0x69] |= 0x01; /* pending setzen */
+			}
                 dev->pci_conf[addr] = val & 0x3e;
                 break;
             case 0x64: /* SMRAM */
@@ -563,7 +564,7 @@ sis_85c50x_reset(void *priv)
     sis_85c50x_write(0, 0x64, 1, 0x00, dev);
     sis_85c50x_write(0, 0x65, 1, 0x00, dev);
     sis_85c50x_write(0, 0x68, 1, 0x00, dev);
-    sis_85c50x_write(0, 0x69, 1, 0xff, dev);
+    sis_85c50x_write(0, 0x69, 1, 0x00, dev);
 
     if (dev->type & 1) {
         for (uint8_t i = 0; i < 8; i++)

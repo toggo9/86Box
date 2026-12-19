@@ -296,7 +296,7 @@ pc87306_write(uint16_t port, uint8_t val, void *priv)
                 if (dev->regs[0x06] & 0x20)
                     val = (val & ~pc87306_sel_lock[dev->cur_reg]) |
                           (dev->regs[dev->cur_reg] & pc87306_sel_lock[dev->cur_reg]);
-                valxor = val ^ dev->regs[dev->cur_reg];
+            valxor     = val ^ dev->regs[dev->cur_reg];
                 dev->regs[dev->cur_reg] = val;
             } else
                 return;
@@ -525,7 +525,7 @@ pc87306_init(UNUSED(const device_t *info))
 
     pc87306_reset_common(dev);
 
-    io_sethandler(0x02e, 0x0002,
+    io_sethandler((info->local & PCX7306_BASE_398) ? 0x398 : 0x02e, 0x0002,
                   pc87306_read, NULL, NULL, pc87306_write, NULL, NULL, dev);
 
     return dev;

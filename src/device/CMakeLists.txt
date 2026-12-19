@@ -21,15 +21,41 @@ add_library(dev OBJECT
     acerv10_ctl.c
     ast_nvr.c
     ast_readout.c
+    asus_eisa486e.c
+    intel403e.c
     board_led.c
     bugger.c
     cartridge.c
     cassette.c
     clock_ics9xxx.c
+    compaq_ctrl.c
+    compaq_io.c
+    compaq_pctrl.c
+    compaq_pio.c
+    compaq_security.c
+    compaq_xe.c
+    compaq_xl.c
+    d912_asic.c
+    d963_asic.c
+    d963_fdc.c
+    d970_fdc.c
+    d970_asic.c
+    d983_asic.c
     dell_jumper.c
+    dell_xl_board.c
+    deskpro_asic.c
+    deskpro_eeprom.c
+    dp_cmos_cap.c
     gal16v8.c
     hasp.c
+    hp_vecboard.c
+    hp_vlboard.c
+    hp_xu_rombank.c
+    hp_xu6_board.c
+    hpvectra386.c
+    hpvectra386n.c
     hwm.c
+    hwm_fsc_hermes.c
     hwm_gl518sm.c
     hwm_lm75.c
     hwm_lm78.c
@@ -88,6 +114,7 @@ add_library(dev OBJECT
     mouse_vaxmate.c
     novell_cardkey.c
     nec_mate_unk.c
+	pc300gl_i2c.c
     pc98_ppi8255.c
     pci_bridge.c
     postcard.c
@@ -102,6 +129,7 @@ add_library(dev OBJECT
     serial_ns8250.c
     serial_scn26x1.c
     softpower_ibm5140.c
+    sni_asic.c
     smbus_ali7101.c
     smbus_piix4.c
     smbus_sis5595.c
@@ -155,4 +183,4 @@ if(PCL)
     target_compile_definitions(dev PRIVATE USE_PCL)
 endif()
 
-target_sources(dev PRIVATE mouse_wacom_tablet.c)
+    target_sources(dev PRIVATE mouse_wacom_tablet.c)

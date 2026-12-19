@@ -281,6 +281,7 @@ typedef struct ncr53c8xx_t {
     uint8_t swide;
     uint8_t macntl;
     uint8_t gpcntl;
+	uint8_t cable_sense; /* Compaq on-board: GPIO0 is the SCSI cable sense input */
     uint8_t last_command;
     uint8_t sodl;
 
@@ -1816,7 +1817,16 @@ ncr53c8xx_reg_readb(ncr53c8xx_t *dev, uint32_t offset)
                 if (i2c_gpio_get_scl(dev->i2c))
                     tmp |= 0x02;
             }
-
+			
+			/* Compaq system boards wire the GPIO pins to the SCSI cable sense
+               lines instead of a serial EEPROM. The Compaq SCSI BIOS wants, on
+               the pins it reads as inputs: GPIO0 low, GPIO4 high and not both
+               GPIO2 and GPIO3 high (only one of the two connectors in use). */
+            if (dev->cable_sense) {
+                tmp &= ~(dev->gpcntl & 0x1d);
+                tmp |= (dev->gpcntl & 0x10);
+            }
+			
             ncr53c8xx_log("NCR 810: Read GPREG %02X\n", tmp);
             return tmp;
         case 0x08: /* Revision ID */
@@ -2584,6 +2594,8 @@ ncr53c8xx_init(const device_t *info)
     } else
         dev->has_bios = 0;
 
+	dev->cable_sense = !!(info->local & 0x4000);
+
     if (info->local & 0x8000)
         pci_add_card(PCI_ADD_SCSI, ncr53c8xx_pci_read, ncr53c8xx_pci_write, dev, &dev->pci_slot);
     else
@@ -2889,6 +2901,22 @@ const device_t ncr53c875_onboard_pci_device = {
     .internal_name = "ncr53c875_onboard",
     .flags         = DEVICE_PCI,
     .local         = CHIP_875 | 0x8000,
+    .init          = ncr53c8xx_init,
+    .close         = ncr53c8xx_close,
+    .reset         = NULL,
+    .available     = NULL,
+    .speed_changed = NULL,
+    .force_redraw  = NULL,
+    .config        = NULL,
+    .short_name    = "NCR 53c875"
+};
+
+/* Compaq system boards: the GPIO pins are the SCSI cable sense inputs. */
+const device_t ncr53c875_compaq_onboard_pci_device = {
+    .name          = "NCR 53c875 On-Board (Compaq)",
+    .internal_name = "ncr53c875_compaq_onboard",
+    .flags         = DEVICE_PCI,
+    .local         = CHIP_875 | 0xc000,
     .init          = ncr53c8xx_init,
     .close         = ncr53c8xx_close,
     .reset         = NULL,
