@@ -123,8 +123,6 @@ static const device_config_t propentium_config[] = {
               .files_no = 1, .local = 0, .size = 262144, .files = { "roms/machines/propentium/prolinea_apr97.bin", "" } },
 			{ .name = "Deskpro (05/20/98, 256 KB)", .internal_name = "deskpro_may98", .bios_type = BIOS_NORMAL,
               .files_no = 1, .local = 0, .size = 262144, .files = { "roms/machines/propentium/deskpro_may98.bin", "" } },
-			{ .name = "ProLinea (05/20/98, 256 KB)", .internal_name = "prolinea_may98", .bios_type = BIOS_NORMAL,
-              .files_no = 1, .local = 0, .size = 262144, .files = { "roms/machines/propentium/prolinea_may98.bin", "" } },
 			
             
         },
