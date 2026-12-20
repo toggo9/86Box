@@ -97,10 +97,6 @@ static const device_config_t propentium_config[] = {
         .file_filter = "",
         .spinner = { 0 }, /*W1*/
         .bios = {
-            { .name = "Deskpro (03/01/95, 256 KB)", .internal_name = "deskpro_mar95", .bios_type = BIOS_NORMAL,
-              .files_no = 1, .local = 0, .size = 262144, .files = { "roms/machines/propentium/deskpro_mar95.bin", "" } },
-            { .name = "ProLinea (03/01/95, 256 KB)", .internal_name = "prolinea_mar95", .bios_type = BIOS_NORMAL,
-              .files_no = 1, .local = 0, .size = 262144, .files = { "roms/machines/propentium/prolinea_mar95.bin", "" } },
 			{ .name = "Deskpro (07/26/95, 256 KB)", .internal_name = "deskpro_jul95", .bios_type = BIOS_NORMAL,
               .files_no = 1, .local = 0, .size = 262144, .files = { "roms/machines/propentium/deskpro_jul95.bin", "" } },
 			{ .name = "ProLinea (07/26/95, 256 KB)", .internal_name = "prolinea_jul95", .bios_type = BIOS_NORMAL,
